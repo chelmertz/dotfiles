@@ -300,6 +300,10 @@ in
     cargo
     rustc
     rust-analyzer
+    # rust-analyzer formats by calling rustfmt, so without it conform's
+    # format-on-save fails in every Rust buffer. clippy is cargo's linter.
+    rustfmt
+    clippy
     claude-code
     # Shows images in the terminal; Ghostty speaks its graphics protocol.
     chafa
