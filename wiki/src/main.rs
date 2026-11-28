@@ -10,6 +10,7 @@ mod jailcheck;
 mod peer;
 mod policy;
 mod proxy;
+mod query;
 mod starter;
 mod stream;
 #[cfg(test)]
@@ -36,7 +37,8 @@ fn main() {
         Some("start") => run_start(&args[1..]),
         Some("jail-check") => run_jail_check(&args[1..]),
         Some("ingest") => run_ingest(&args[1..]),
-        _ => Err("usage: wiki proxy|starter|start|jail-check|ingest [--flag value ...]".into()),
+        Some("query") => run_query(&args[1..]),
+        _ => Err("usage: wiki proxy|starter|start|jail-check|ingest|query [--flag value ...]".into()),
     };
     if let Err(e) = res {
         eprintln!("wiki: {e}");
@@ -244,6 +246,31 @@ fn collect_files(root: &Path, dir: &Path, out: &mut std::collections::BTreeMap<S
             return Err(format!("{}: not a regular file or directory", p.display()));
         }
     }
+    Ok(())
+}
+
+/// Searches the pages a session in the current directory may read:
+/// `wiki query [--wiki DIR] [--p-root DIR] [--limit N] words...`.
+fn run_query(args: &[String]) -> Result<(), String> {
+    // Leading --flag value pairs, then the words.
+    let mut split = 0;
+    while split < args.len() && args[split].starts_with("--") {
+        split += 2;
+    }
+    let split = split.min(args.len());
+    let f = flags(&args[..split], &["wiki", "p-root", "limit"])?;
+    let words = args[split..].join(" ");
+    if words.trim().is_empty() {
+        return Err("usage: wiki query [--limit N] <words...>".into());
+    }
+    let home = std::env::var("HOME").map_err(|_| "no HOME")?;
+    let wiki = PathBuf::from(f.get("wiki").cloned().unwrap_or(format!("{home}/sync/wiki")));
+    let p_root = PathBuf::from(f.get("p-root").cloned().unwrap_or(format!("{home}/p")));
+    let limit: usize = f.get("limit").map(|v| v.parse().map_err(|_| format!("--limit {v:?}"))).transpose()?.unwrap_or(5);
+    let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
+    let orgs = query::orgs_for(&p_root, &cwd);
+    let secs = query::load(&wiki, &orgs)?;
+    print!("{}", query::render(&query::search(&secs, &words, limit), &orgs));
     Ok(())
 }
 

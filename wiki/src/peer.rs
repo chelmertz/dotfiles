@@ -17,6 +17,7 @@ pub struct Registration {
 
 /// Must equal agentUserPrefix in nix/hosts/tau/wiki.nix, whose assertion
 /// fails the system build when the two differ.
+#[cfg_attr(not(test), allow(dead_code))] // read by the nix assertion, not by code
 pub const AGENT_USER_PREFIX: &str = "wiki-run-";
 
 /// The values a run may be registered under: one per employer, plus personal.
