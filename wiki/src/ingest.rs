@@ -72,6 +72,9 @@ const RESERVED: &[&str] = &["claude.md", "agents.md", "skill.md", "settings.json
 /// Sent to the agent. JOURNAL.md is kept in raw/ only.
 pub const ITEM_FILES: &[&str] = &["DECISIONS.md", "GOTCHAS.md"];
 pub const RAW_FILES: &[&str] = &["DECISIONS.md", "GOTCHAS.md", "JOURNAL.md"];
+/// The prompt the last run was given, kept beside the raw copy so a changed
+/// prompt runs the project again.
+pub const PROMPT_COPY: &str = "PROMPT.txt";
 
 pub const PROMPT: &str = "You maintain a wiki of facts. Read every file listed at the end: those under in/item/ are one project's decisions and gotchas, those under in/pages/ are the existing pages.
 
@@ -490,9 +493,36 @@ impl<R: Runner> Ingest<R> {
         }
     }
 
+    /// Whether the last run on this project already took exactly this input:
+    /// it ended ok, and the raw copy holds the same item files and prompt.
+    /// JOURNAL.md is never sent, so a change there alone runs nothing. What
+    /// cannot be read proves nothing, so the project runs and the write that
+    /// follows reports it.
+    fn unchanged(&self, org: Org, name: &str, item: &BTreeMap<&str, Vec<u8>>) -> bool {
+        let read = |p: &Path| read_regular(p).ok().flatten();
+        let raw = self.wiki.join("raw").join(org.as_str()).join("projects").join(name);
+        for f in ITEM_FILES {
+            if read(&raw.join(f)).as_ref() != item.get(f) {
+                return false;
+            }
+        }
+        if read(&raw.join(PROMPT_COPY)).as_deref() != Some(PROMPT.as_bytes()) {
+            return false;
+        }
+        #[derive(Deserialize)]
+        struct Row {
+            source: String,
+            outcome: Outcome,
+        }
+        let rows = read(&self.wiki.join("meta").join("usage").join(format!("{org}.jsonl"))).unwrap_or_default();
+        let source = format!("p/{name}");
+        let last = String::from_utf8_lossy(&rows).lines().filter_map(|l| serde_json::from_str::<Row>(l).ok()).filter(|r| r.source == source).last();
+        last.is_some_and(|r| r.outcome.is_ok())
+    }
+
     /// Ingests one ~/p project folder; `org`, if given, must match where it
-    /// lives. Returns the commit. Nothing is spent before every check that
-    /// can fail without the agent has passed.
+    /// lives. Returns the commit, or says the input is unchanged. Nothing is
+    /// spent before every check that can fail without the agent has passed.
     pub fn project(&self, org: Option<Org>, source: &Path) -> Result<String, String> {
         let derived = org_of(&self.p_root, source)?;
         if let Some(o) = org {
@@ -526,6 +556,9 @@ impl<R: Runner> Ingest<R> {
         }
         if !ITEM_FILES.iter().any(|f| item.contains_key(f)) {
             return Err(format!("{}: no {} to ingest", source.display(), ITEM_FILES.join(" or ")));
+        }
+        if self.unchanged(org, &name, &item) {
+            return Ok(format!("p/{name} unchanged since its last ok run; nothing sent"));
         }
         scan_copy(&item, self.scan)?;
         let mut files = BTreeMap::new();
@@ -588,7 +621,8 @@ impl<R: Runner> Ingest<R> {
         let written = pages
             .as_ref()
             .map_or(Ok(()), |p| write_pages(&self.wiki, org, p))
-            .and_then(|_| item.iter().try_for_each(|(f, b)| write_file(&self.wiki, &raw_dir.join(f), b)));
+            .and_then(|_| item.iter().try_for_each(|(f, b)| write_file(&self.wiki, &raw_dir.join(f), b)))
+            .and_then(|_| write_file(&self.wiki, &raw_dir.join(PROMPT_COPY), PROMPT.as_bytes()));
         let last = rows.last_mut().expect("at least one attempt");
         if let Err(e) = written {
             // The tree was clean, so this removes only what was just written.
@@ -777,6 +811,55 @@ mod tests {
             assert!(saw.prompt.contains(&format!("\n- in/{k}")), "prompt lacks {k}: {}", saw.prompt);
         }
         assert_eq!(ing.git.run(&["status", "--porcelain"]).unwrap(), "");
+    }
+
+    #[test]
+    fn an_unchanged_project_is_not_sent_again() {
+        let r = rig();
+        let f = fake(GOOD);
+        let ing = r.ingest(&f);
+        ing.project(None, &r.src).unwrap();
+        assert_eq!(fs::read_to_string(r.wiki().join("raw/personal/projects/cancel-dropbox/PROMPT.txt")).unwrap(), PROMPT);
+        let head = ing.git.run(&["rev-parse", "HEAD"]).unwrap();
+        *f.saw.borrow_mut() = None;
+        let out = ing.project(None, &r.src).unwrap();
+        assert!(out.contains("unchanged"), "{out}");
+        assert!(f.saw.borrow().is_none(), "nothing sent");
+        assert_eq!((ing.git.run(&["rev-parse", "HEAD"]).unwrap(), r.rows("personal").len()), (head, 1), "no commit, no row");
+
+        // A journal entry alone is never sent, so it runs nothing either.
+        fs::write(r.src.join("JOURNAL.md"), "more\n").unwrap();
+        ing.project(None, &r.src).unwrap();
+        assert!(f.saw.borrow().is_none());
+
+        // Each of these makes the next ingest run.
+        let raw = r.wiki().join("raw/personal/projects/cancel-dropbox");
+        let commit = |m: &str| {
+            ing.git.run(&["add", "-A", "--", "."]).unwrap();
+            ing.git.run(&["commit", "-q", "-m", m]).unwrap();
+        };
+        let runs = |what: &str| {
+            *f.saw.borrow_mut() = None;
+            ing.project(None, &r.src).unwrap();
+            assert!(f.saw.borrow().is_some(), "{what} should run");
+        };
+        fs::write(r.src.join("DECISIONS.md"), "## 2026-02-01 changed\n").unwrap();
+        runs("an edited DECISIONS.md");
+        fs::write(r.src.join("GOTCHAS.md"), "a new file\n").unwrap();
+        runs("a new GOTCHAS.md");
+        fs::write(raw.join("PROMPT.txt"), "an older prompt").unwrap();
+        commit("older prompt");
+        runs("a changed prompt");
+        fs::remove_file(raw.join("PROMPT.txt")).unwrap();
+        commit("no prompt copy");
+        runs("a missing prompt copy");
+        let rows = r.wiki().join("meta/usage/personal.jsonl");
+        let mut text = fs::read_to_string(&rows).unwrap();
+        text.push_str(&text.lines().last().unwrap().replace(r#""outcome":"ok""#, r#""outcome":"run failed: x""#));
+        text.push('\n');
+        fs::write(&rows, text).unwrap();
+        commit("a failed run last");
+        runs("a project whose last run failed");
     }
 
     #[test]
