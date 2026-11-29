@@ -299,7 +299,9 @@ mod tests {
                 .output()
                 .unwrap();
             let text = String::from_utf8_lossy(&out.stdout);
-            text.lines().find_map(|l| l.strip_prefix("DAY=")).unwrap_or_else(|| panic!("{text}")).trim().parse().unwrap()
+            // The probe's line can share a line with the harness's "test ... ".
+            let day = text.split("DAY=").nth(1).unwrap_or_else(|| panic!("{text}"));
+            day.chars().take_while(|c| c.is_ascii_digit() || *c == '-').collect::<String>().parse().unwrap()
         };
         assert_eq!(day_in("CET-1"), days_from_civil(2026, 11, 23));
         assert_eq!(day_in("UTC0"), days_from_civil(2026, 11, 22));
