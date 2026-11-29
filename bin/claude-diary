@@ -254,5 +254,327 @@ def main():
         print(line)
 
 
+# ── find: search conversations ───────────────────────────────────────
+# Design: ~/p/personal/obsidian/session-index-design.md (revision 2). An
+# SQLite FTS5 index over the text of interactive conversations, refreshed on
+# every run from the transcripts themselves; prints a resume command per hit.
+
+import re
+import shlex
+import sqlite3
+import stat as stat_mod
+
+INDEX_DIR = Path.home() / ".local" / "state" / "claude-diary"
+PARSER_VERSION = "2"
+UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+# User strings that are tool or command output, not something the user wrote.
+SKIP_PREFIXES = ("<command-", "<bash-stdout>", "<bash-stderr>", "<bash-input>", "<local-command-")
+CONTROL_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
+
+
+class Drift(Exception):
+    """A transcript line lacks a field the parser relies on."""
+
+
+def clean(s: str) -> str:
+    """One printable line: control characters (ESC included) removed and all
+    whitespace, newlines included, collapsed, so no field can print a line of
+    its own (a forged title could otherwise print a fake resume command)."""
+    return " ".join(CONTROL_RE.sub(" ", s).split())
+
+
+def project_dir_name(cwd: str) -> str:
+    """Claude Code's folder name for a cwd: every non-alphanumeric is '-'."""
+    return re.sub(r"[^A-Za-z0-9]", "-", cwd)
+
+
+def message_texts(msg: dict) -> list[str]:
+    """The conversation text of one user/assistant line, tool traffic left out."""
+    m = msg.get("message")
+    if not isinstance(m, dict):
+        raise Drift("a message is not an object")
+    content = m.get("content")
+    if isinstance(content, str):
+        if msg.get("type") == "user" and content.lstrip().startswith(SKIP_PREFIXES):
+            return []
+        return [content]
+    if isinstance(content, list):
+        out = []
+        for b in content:
+            if isinstance(b, dict) and b.get("type") == "text" and isinstance(b.get("text"), str):
+                t = b["text"]
+                if msg.get("type") == "user" and t.lstrip().startswith(SKIP_PREFIXES):
+                    continue
+                out.append(t)
+        return out
+    raise Drift("message.content is neither a string nor a list")
+
+
+def parse_transcript(path: Path) -> dict | None:
+    """One session's indexable content, or None if it is not an interactive
+    session. Raises Drift on a malformed user/assistant line. A last line
+    without its newline belongs to a session still writing and is skipped."""
+    with open(path, "rb") as f:
+        data = f.read()
+    lines = data.split(b"\n")
+    if lines and lines[-1] != b"":
+        lines = lines[:-1]  # unterminated tail
+    entry = None
+    first_cwd = None
+    titles = {}
+    messages = []
+    for raw in lines:
+        if not raw.strip():
+            continue
+        try:
+            d = json.loads(raw)
+        except ValueError as e:  # bad JSON or bad UTF-8
+            raise Drift(f"a line is not JSON ({e.__class__.__name__})")
+        if not isinstance(d, dict):
+            raise Drift("a line is not a JSON object")
+        t = d.get("type")
+        if t in ("custom-title", "ai-title"):
+            titles[t] = d.get("customTitle") or d.get("aiTitle") or ""
+            continue
+        if t not in ("user", "assistant"):
+            continue
+        for field in ("message", "cwd"):
+            if field not in d:
+                raise Drift(f"a {t} line has no '{field}'")
+        if entry is None and d.get("entrypoint"):
+            entry = d["entrypoint"]
+        if d.get("isSidechain") or d.get("isMeta") or d.get("isCompactSummary"):
+            continue
+        if first_cwd is None:
+            first_cwd = d["cwd"]
+        for text in message_texts(d):
+            if text.strip():
+                messages.append((d.get("uuid") or "", d.get("timestamp") or "", t, text))
+    if entry is None and (messages or first_cwd is not None):
+        raise Drift("user/assistant lines carry no 'entrypoint'")
+    if entry != "cli":
+        return None
+    return {"cwd": first_cwd or "", "titles": titles, "messages": messages}
+
+
+def open_index(index_dir: Path = None) -> sqlite3.Connection:
+    """The index database; created 0700/0600 with a CACHEDIR.TAG, so restic's
+    --exclude-caches skips it whatever nix/restic.nix says."""
+    index_dir = index_dir or INDEX_DIR
+    index_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+    st = os.lstat(index_dir)
+    if not stat_mod.S_ISDIR(st.st_mode) or st.st_uid != os.getuid():
+        raise SystemExit(f"claude-diary: {index_dir} is not a directory owned by you")
+    os.chmod(index_dir, 0o700)
+    tag = index_dir / "CACHEDIR.TAG"
+    if not tag.exists():
+        tag.write_text("Signature: 8a477f597d28d172789f06886806bc55\n"
+                       "# claude-diary find index: derived from transcripts, never backed up.\n")
+    db_path = index_dir / "index.db"
+    fd = os.open(db_path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    os.close(fd)
+    os.chmod(db_path, 0o600)
+    con = sqlite3.connect(db_path, timeout=5)
+    con.execute("PRAGMA secure_delete=ON")
+    con.executescript("""
+        CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);
+        CREATE TABLE IF NOT EXISTS sessions (
+            id TEXT PRIMARY KEY, path TEXT, size INTEGER, mtime REAL,
+            cwd TEXT, custom_title TEXT, ai_title TEXT, first_prompt TEXT,
+            last_ts TEXT, n_messages INTEGER);
+        CREATE VIRTUAL TABLE IF NOT EXISTS msgs USING fts5(
+            text, session UNINDEXED, uuid UNINDEXED, ts UNINDEXED, role UNINDEXED);
+    """)
+    have = con.execute("SELECT v FROM meta WHERE k='parser'").fetchone()
+    if not have or have[0] != PARSER_VERSION:
+        with con:
+            con.execute("DELETE FROM msgs")
+            con.execute("DELETE FROM sessions")
+            con.execute("INSERT OR REPLACE INTO meta VALUES ('parser', ?)", (PARSER_VERSION,))
+    return con
+
+
+def transcripts(projects_dir: Path = None) -> dict[str, Path]:
+    """Top-level <uuid>.jsonl transcripts, links not followed."""
+    projects_dir = projects_dir or PROJECTS_DIR
+    out = {}
+    if not projects_dir.is_dir():
+        return out
+    for proj in projects_dir.iterdir():
+        if proj.is_symlink() or not proj.is_dir():
+            continue
+        for f in proj.glob("*.jsonl"):
+            if not f.is_symlink() and f.is_file():
+                out[f.stem] = f
+    return out
+
+
+def refresh(con: sqlite3.Connection, files: dict[str, Path]) -> tuple[list[str], list[str]]:
+    """Re-index changed transcripts, drop vanished ones. Returns the files
+    left out: (format drift, unreadable), each as 'path: reason'."""
+    drifted, unreadable = [], []
+    known = {r[0]: (r[1], r[2]) for r in con.execute("SELECT id, size, mtime FROM sessions")}
+    for sid in set(known) - set(files):
+        with con:
+            con.execute("DELETE FROM msgs WHERE session=?", (sid,))
+            con.execute("DELETE FROM sessions WHERE id=?", (sid,))
+    dropped = bool(set(known) - set(files))
+    for sid, path in sorted(files.items()):
+        try:
+            st = path.stat()  # before the read: a later append re-indexes next time
+        except OSError:
+            continue
+        if known.get(sid) == (st.st_size, st.st_mtime):
+            continue
+        try:
+            parsed = parse_transcript(path)
+        except Drift as e:
+            drifted.append(f"{path}: {e}")
+            parsed = None
+        except OSError as e:
+            unreadable.append(f"{path}: {e}")
+            continue
+        with con:
+            con.execute("DELETE FROM msgs WHERE session=?", (sid,))
+            con.execute("DELETE FROM sessions WHERE id=?", (sid,))
+            if parsed is None:
+                # Not interactive, or drifted: remember the stat so it is not
+                # re-read every run, with no rows to find.
+                con.execute("INSERT INTO sessions (id, path, size, mtime, n_messages) VALUES (?,?,?,?,0)",
+                            (sid, str(path), st.st_size, st.st_mtime))
+                if any(d.startswith(f"{path}:") for d in drifted):
+                    con.execute("UPDATE sessions SET size=-1 WHERE id=?", (sid,))  # retry next run
+                continue
+            msgs = parsed["messages"]
+            first_prompt = next((m[3] for m in msgs if m[2] == "user"), "")
+            con.execute("INSERT INTO sessions VALUES (?,?,?,?,?,?,?,?,?,?)",
+                        (sid, str(path), st.st_size, st.st_mtime, parsed["cwd"],
+                         parsed["titles"].get("custom-title", ""), parsed["titles"].get("ai-title", ""),
+                         first_prompt[:300], max((m[1] for m in msgs), default=""), len(msgs)))
+            con.executemany("INSERT INTO msgs (text, session, uuid, ts, role) VALUES (?,?,?,?,?)",
+                            [(m[3], sid, m[0], m[1], m[2]) for m in msgs])
+    if dropped:
+        con.execute("INSERT INTO msgs(msgs) VALUES ('optimize')")
+        con.commit()
+    return drifted, unreadable
+
+
+def fts_query(words: list[str]) -> str:
+    """Each word as a quoted FTS5 term, so no query is FTS syntax."""
+    return " ".join('"' + w.replace('"', '""') + '"' for w in words if w.strip())
+
+
+def search(con: sqlite3.Connection, query: str, limit: int = 10) -> list[dict]:
+    """Best message per session, best sessions first. A session whose best
+    message also lives in a longer transcript (a fork of it) is left out."""
+    url = "://" in query
+    if url:
+        rows = con.execute("SELECT rowid, session, uuid, 0 FROM msgs WHERE instr(text, ?) > 0", (query.strip(),)).fetchall()
+        q = None
+    else:
+        q = fts_query(query.split())
+        if not q:
+            return []
+        # Rank only; snippets are made for the few rows shown.
+        rows = con.execute("SELECT rowid, session, uuid, bm25(msgs) FROM msgs WHERE msgs MATCH ? ORDER BY bm25(msgs)", (q,)).fetchall()
+    sessions = {r[0]: r for r in con.execute(
+        "SELECT id, path, cwd, custom_title, ai_title, first_prompt, last_ts, n_messages FROM sessions")}
+    best: dict[str, tuple] = {}
+    for rowid, sid, uuid, score in rows:
+        if sid not in best:
+            best[sid] = (rowid, uuid, score)
+
+    def forked_into_longer(sid: str) -> bool:
+        uuid = best[sid][1]
+        if not uuid:
+            return False
+        mine = sessions[sid][7] or 0
+        others = [o for (o,) in con.execute("SELECT session FROM msgs WHERE uuid=? AND session<>?", (uuid, sid))]
+        return any(((sessions.get(o) or (0,) * 8)[7] or 0) > mine for o in others)
+
+    keep = [sid for sid in best if not forked_into_longer(sid)]
+    # Newest first, then (stable) by score, so equal scores stay newest first.
+    keep.sort(key=lambda sid: sessions[sid][6] or "", reverse=True)
+    keep.sort(key=lambda sid: best[sid][2])
+    out = []
+    for sid in keep[:limit]:
+        _, path, cwd, custom, ai, first, last_ts, _ = sessions[sid]
+        rowid = best[sid][0]
+        if url:
+            text = con.execute("SELECT text FROM msgs WHERE rowid=?", (rowid,)).fetchone()[0]
+            i = text.find(query.strip())
+            excerpt = text[max(0, i - 60): i + len(query.strip()) + 60]
+        else:
+            excerpt = con.execute("SELECT snippet(msgs, 0, '[', ']', ' … ', 16) FROM msgs WHERE msgs MATCH ? AND rowid=?",
+                                  (q, rowid)).fetchone()[0]
+        out.append({"id": sid, "path": path, "cwd": cwd or "", "custom_title": custom or "",
+                    "ai_title": ai or "", "first_prompt": first or "", "last_ts": last_ts or "",
+                    "excerpt": " ".join(excerpt.split())})
+    return out
+
+
+def resume_command(hit: dict) -> tuple[str | None, str]:
+    """The resume command, or None and why not. Every value in it came from a
+    file a sandboxed session can write, so each is checked before use."""
+    sid, cwd, path = hit["id"], hit["cwd"], Path(hit["path"])
+    if not UUID_RE.match(sid) or path.stem != sid:
+        return None, "session id is not a UUID matching its file"
+    if not cwd.startswith("/"):
+        return None, "no absolute working directory"
+    if path.parent.name != project_dir_name(cwd):
+        return None, "working directory does not match the transcript's folder"
+    try:
+        st = os.stat(cwd)
+    except OSError:
+        return None, f"{cwd} no longer exists"
+    if not stat_mod.S_ISDIR(st.st_mode) or st.st_uid != os.getuid():
+        return None, "working directory is not a directory owned by you"
+    return f"cd {shlex.quote(cwd)} && claude --resume {sid}", ""
+
+
+def label(hit: dict, diary: dict) -> str:
+    summary = (diary.get(hit["id"]) or {}).get("summary") or ""
+    return hit["custom_title"] or summary or hit["ai_title"] or hit["first_prompt"]
+
+
+def find_main(argv: list[str]) -> int:
+    import argparse
+    parser = argparse.ArgumentParser(prog="claude-diary find",
+                                     description="Find a recent interactive Claude Code conversation")
+    parser.add_argument("words", nargs="+", help="topic words, or a URL")
+    parser.add_argument("-n", type=int, default=10, help="hits to show (default 10)")
+    args = parser.parse_args(argv)
+    # Advisory, not a boundary: a session can unset the variable or read the
+    # index file directly. It stops the obvious path; the index is the user's
+    # own data, as readable to their processes as the transcripts are.
+    if os.environ.get("CLAUDECODE"):
+        print("claude-diary find: refusing inside a Claude Code session: it would copy other "
+              "projects' conversations into this one. Run it in a terminal.", file=sys.stderr)
+        return 2
+    try:
+        con = open_index()
+        drifted, unreadable = refresh(con, transcripts())
+        hits = search(con, " ".join(args.words), args.n)
+    except (OSError, sqlite3.Error) as e:
+        print(f"claude-diary find: index unavailable ({e}); is another find running? "
+              "No other location is used.", file=sys.stderr)
+        return 2
+    diary = load_diary_log()
+    if not hits:
+        print("No matching conversations (interactive sessions of the last 90 days).")
+    for h in hits:
+        cmd, why = resume_command(h)
+        print(clean(f"{h['last_ts'][:16].replace('T', ' ')}  {label(h, diary)[:100]}"))
+        print(clean(f"  {shorten_path(h['cwd'])}  …{h['excerpt'][:240]}…"))
+        print(clean(f"  {cmd}") if cmd else clean(f"  (no resume command: {why})"))
+    for d in drifted:
+        print(clean(f"claude-diary find: left out, unexpected format (update the parser): {d}"), file=sys.stderr)
+    for d in unreadable:
+        print(clean(f"claude-diary find: left out, cannot read: {d}"), file=sys.stderr)
+    return 1 if drifted or unreadable else 0
+
+
 if __name__ == "__main__":
+    if len(sys.argv) > 1 and sys.argv[1] == "find":
+        sys.exit(find_main(sys.argv[2:]))
     main()

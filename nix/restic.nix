@@ -95,6 +95,9 @@ let
     "${home}/.local/share/elly"
     # claude-review's ledger holds work PR URLs, questions and review links.
     "${home}/.local/state/claude-review"
+    # claude-diary find's index: conversation text of the (excluded)
+    # transcripts below. Its CACHEDIR.TAG excludes it too (--exclude-caches).
+    "${home}/.local/state/claude-diary"
     # ~/p's own repository tracks m/ as well.
     "${home}/p/.git"
 

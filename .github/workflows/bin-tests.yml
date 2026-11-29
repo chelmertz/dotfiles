@@ -25,3 +25,6 @@ jobs:
 
     - name: Credential probe reads elly's status bodies
       run: bin/tests/elly-status
+
+    - name: claude-diary find (fixture transcripts only)
+      run: python3 bin/claude-diary_test.py
