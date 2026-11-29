@@ -41,6 +41,8 @@ echo "jail check; no model runs" > "$prompt"
 fail=0
 for r in "${runs[@]}"; do
   echo "== run $r (as $user, through the starter)"
+  # "jail-check" and "personal" are Command::JailCheck and Org::Personal in
+  # wiki/src/run.rs, whose test pins this line.
   out=$(sudo -u "$user" "$wiki" start --run "$r" --org personal --command jail-check --prompt "$prompt" 2>"$err") || true
   if ! jq -e '.result | fromjson' <<<"$out" >/dev/null 2>&1; then
     echo "FAIL no report: $out $(cat "$err")"

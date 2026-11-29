@@ -6,7 +6,34 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
-use crate::ingest::UsageRow;
+use crate::run::Outcome;
+use serde::Deserialize;
+#[cfg(test)]
+use serde::Serialize;
+
+/// A stored row of meta/usage/<org>.jsonl, read leniently: org and command
+/// stay the strings they are, so a row of an org or command this build does
+/// not know (retired, or written by a newer build before a rollback) still
+/// counts. The wrapper writes rows through the strict `ingest::UsageRow`.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(test, derive(Serialize))]
+pub struct StoredRow {
+    pub org: String,
+    pub command: String,
+    #[serde(default)]
+    pub start: String,
+    pub outcome: Outcome,
+    #[serde(default)]
+    pub usage: Option<StoredUsage>,
+    #[serde(default)]
+    pub usage_error: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[cfg_attr(test, derive(Serialize))]
+pub struct StoredUsage {
+    pub charged_tokens: i64,
+}
 
 /// Days since 1970-01-01 for a civil date (Howard Hinnant's algorithm).
 pub fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
@@ -57,7 +84,7 @@ pub fn week_start(day: i64) -> i64 {
 }
 
 /// Every row of every org's usage file, plus how many lines could not be read.
-pub fn load(usage_dir: &Path) -> Result<(Vec<UsageRow>, usize), String> {
+pub fn load(usage_dir: &Path) -> Result<(Vec<StoredRow>, usize), String> {
     let mut rows = Vec::new();
     let mut bad = 0;
     let rd = match fs::read_dir(usage_dir) {
@@ -78,7 +105,7 @@ pub fn load(usage_dir: &Path) -> Result<(Vec<UsageRow>, usize), String> {
         let bytes = fs::read(&f).map_err(|e| format!("{}: {e}", f.display()))?;
         let text = String::from_utf8_lossy(&bytes);
         for line in text.lines().filter(|l| !l.trim().is_empty()) {
-            match serde_json::from_str::<UsageRow>(line) {
+            match serde_json::from_str::<StoredRow>(line) {
                 Ok(r) => rows.push(r),
                 Err(_) => bad += 1,
             }
@@ -88,7 +115,7 @@ pub fn load(usage_dir: &Path) -> Result<(Vec<UsageRow>, usize), String> {
 }
 
 /// The local calendar day of a run's start, as a day number.
-fn day_of(r: &UsageRow) -> Option<i64> {
+fn day_of(r: &StoredRow) -> Option<i64> {
     local_day(r.start.parse::<i64>().ok()?)
 }
 
@@ -112,11 +139,11 @@ pub struct Tally {
 }
 
 impl Tally {
-    fn add(&mut self, r: &UsageRow) {
+    fn add(&mut self, r: &StoredRow) {
         let t = r.usage.as_ref().map_or(0, |u| u.charged_tokens);
         self.runs += 1;
         self.tokens += t;
-        if r.outcome != "ok" {
+        if !r.outcome.is_ok() {
             self.failed += 1;
             self.failed_tokens += t;
         }
@@ -135,9 +162,12 @@ pub struct Report {
     pub undated: u64,
     /// Runs with no proxy record, so their tokens are unknown (counted as 0).
     pub unmetered: u64,
+    /// Runs whose proxy record existed but was not taken (unreadable, or
+    /// about another run): tokens spent but unknown (counted as 0).
+    pub usage_errors: u64,
 }
 
-pub fn report(rows: &[UsageRow], since: Option<i64>) -> Report {
+pub fn report(rows: &[StoredRow], since: Option<i64>) -> Report {
     let mut rep = Report::default();
     for r in rows {
         let day = day_of(r);
@@ -149,8 +179,10 @@ pub fn report(rows: &[UsageRow], since: Option<i64>) -> Report {
                 continue;
             }
         }
-        if r.usage.is_none() {
-            rep.unmetered += 1;
+        match (&r.usage, &r.usage_error) {
+            (_, Some(_)) => rep.usage_errors += 1,
+            (None, None) => rep.unmetered += 1,
+            (Some(_), None) => {}
         }
         rep.by_org.entry(r.org.clone()).or_default().add(r);
         rep.by_command.entry((r.org.clone(), r.command.clone())).or_default().add(r);
@@ -158,9 +190,8 @@ pub fn report(rows: &[UsageRow], since: Option<i64>) -> Report {
             Some(d) => rep.by_week.entry((week_start(d), r.org.clone())).or_default().add(r),
             None => rep.undated += 1,
         }
-        if r.outcome != "ok" {
-            let kind = r.outcome.split(':').next().unwrap_or("").trim().to_string();
-            *rep.failures.entry((r.org.clone(), kind)).or_default() += 1;
+        if !r.outcome.is_ok() {
+            *rep.failures.entry((r.org.clone(), r.outcome.kind().to_string())).or_default() += 1;
         }
     }
     rep
@@ -199,6 +230,9 @@ pub fn render(rep: &Report, bad_lines: usize) -> String {
     if rep.unmetered > 0 {
         o.push_str(&format!("{} runs with no proxy record: their tokens are unknown and counted as 0\n", rep.unmetered));
     }
+    if rep.usage_errors > 0 {
+        o.push_str(&format!("{} runs whose proxy record could not be taken: tokens spent but unknown, counted as 0 (see usage_error in the row)\n", rep.usage_errors));
+    }
     if bad_lines > 0 {
         o.push_str(&format!("{bad_lines} unreadable lines in the usage files (not counted)\n"));
     }
@@ -208,21 +242,38 @@ pub fn render(rep: &Report, bad_lines: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::accounting::Usage;
     use crate::testutil::TempDir;
 
-    fn row(org: &str, cmd: &str, start: &str, outcome: &str, tokens: Option<i64>) -> UsageRow {
-        UsageRow {
-            run: "r".into(),
+    fn row(org: &str, cmd: &str, start: &str, outcome: &str, tokens: Option<i64>) -> StoredRow {
+        StoredRow {
             command: cmd.into(),
             org: org.into(),
-            source: "p/x".into(),
             start: start.into(),
-            end: start.into(),
-            outcome: outcome.into(),
-            pages: 0,
-            usage: tokens.map(|t| Usage { charged_tokens: t, ..Default::default() }),
+            outcome: Outcome::from(outcome.to_string()),
+            usage: tokens.map(|t| StoredUsage { charged_tokens: t }),
+            usage_error: None,
         }
+    }
+
+    #[test]
+    fn reads_rows_the_wrapper_wrote_and_rows_this_build_does_not_know() {
+        // A real row from meta/usage/personal.jsonl, as ingest wrote it.
+        let real = r#"{"run":"mi2x0k3a9f","command":"ingest","org":"personal","source":"p/restic","start":"1795000000","end":"1795000100","outcome":"ok","pages":2,"usage":{"run":"mi2x0k3a9f","org":"personal","command":"ingest","model":"claude-sonnet-5-5","requests":3,"input_tokens":6,"cache_write_tokens":4187,"cache_read_tokens":7860,"output_tokens":217,"charged_tokens":4410,"unsettled_requests":0}}"#;
+        let r: StoredRow = serde_json::from_str(real).unwrap();
+        assert_eq!((r.org.as_str(), r.usage.as_ref().unwrap().charged_tokens, r.outcome.is_ok()), ("personal", 4410, true));
+        // The strict writer type reads it too, and writes the same bytes back.
+        let strict: crate::ingest::UsageRow = serde_json::from_str(real).unwrap();
+        assert_eq!(serde_json::to_string(&strict).unwrap(), real);
+        // An org this build does not know still counts, under its own name.
+        let retired: StoredRow = serde_json::from_str(&real.replace("personal", "acme")).unwrap();
+        let rep = report(&[retired], None);
+        assert_eq!(rep.by_org["acme"].tokens, 4410);
+        // A record the wrapper could not take is counted apart from "no record".
+        let mut lost = row("personal", "ingest", "1", "ok", None);
+        lost.usage_error = Some("proxy record unreadable".into());
+        let rep = report(&[lost, row("personal", "ingest", "1", "ok", None)], None);
+        assert_eq!((rep.usage_errors, rep.unmetered), (1, 1));
+        assert!(render(&rep, 0).contains("1 runs whose proxy record could not be taken"));
     }
 
     #[test]

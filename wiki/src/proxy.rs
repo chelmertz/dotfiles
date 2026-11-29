@@ -5,6 +5,7 @@
 
 use crate::accounting::{Accounts, Reported};
 use crate::peer::{Registration, lookup_run, run_from_cgroup};
+use crate::run::Command;
 use crate::policy::{ALLOWED_HEADERS, MAX_BODY, OAUTH_BETA, Refusal, check_body, check_request, refuse};
 use crate::stream::UsageParser;
 use bytes::Bytes;
@@ -108,7 +109,7 @@ impl<C: Connect + Clone + Send + Sync + 'static> Proxy<C> {
         let Some(run) = run_from_cgroup(&cg) else {
             return self.deny(None, refuse("peer", format!("cgroup {cg:?} is not an agent unit")));
         };
-        let rr = match lookup_run(&self.registry, run) {
+        let rr = match lookup_run(&self.registry, &run) {
             Ok(rr) => rr,
             Err(e) => return self.deny(None, refuse("unregistered", format!("run {run}: {e}"))),
         };
@@ -132,7 +133,7 @@ impl<C: Connect + Clone + Send + Sync + 'static> Proxy<C> {
         };
         // `wiki jail-check` runs only send requests the policy must refuse;
         // should one pass, it still never leaves the machine.
-        if rr.command == "jail-check" {
+        if rr.command == Command::JailCheck {
             return self.deny(Some(&rr), refuse("jail-check", "jail-check runs never reach Anthropic"));
         }
         let token = match (self.token)() {
@@ -450,7 +451,8 @@ mod tests {
             std::fs::read(self.dir.path().join("state/usage").join(format!("{run}.json")))
                 .ok()
                 .and_then(|b| serde_json::from_slice(&b).ok())
-                .unwrap_or_default()
+                // No file yet: an empty record, as if just registered.
+                .unwrap_or_else(|| Usage::new(&Registration { run: run.try_into().unwrap(), org: crate::run::Org::Personal, command: Command::Ingest }))
         }
 
         /// Settlement and refusal counts are written after the response; poll
@@ -498,10 +500,11 @@ mod tests {
         let r = Rig::new().await;
         r.post("/v1/messages?beta=true", &good(), &[]).await;
         let u = r.usage_when("run1", |u| u.unsettled_requests == 0 && u.requests == 1).await;
+        let reg = Registration { run: "run1".try_into().unwrap(), org: crate::run::Org::Eversports, command: Command::Ingest };
         let want = Usage {
-            run: "run1".into(), org: "eversports".into(), command: "ingest".into(), model: "claude-sonnet-5-5".into(),
+            model: "claude-sonnet-5-5".into(),
             requests: 1, input_tokens: 100, cache_write_tokens: 2000, cache_read_tokens: 30000, output_tokens: 50,
-            charged_tokens: 2150, ..Default::default()
+            charged_tokens: 2150, ..Usage::new(&reg)
         };
         assert_eq!(u, want);
         assert_eq!(r.day_used(), 2150);
@@ -725,7 +728,7 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(200)).await;
         let u: Usage = serde_json::from_slice(&std::fs::read(dir.path().join("state/usage/run1.json")).unwrap()).unwrap();
         eprintln!("usage: {}", serde_json::to_string(&u).unwrap());
-        assert!(u.requests >= 2 && u.output_tokens > 0 && u.unsettled_requests == 0 && u.refusals.is_empty() && u.org == "personal", "{u:?}");
+        assert!(u.requests >= 2 && u.output_tokens > 0 && u.unsettled_requests == 0 && u.refusals.is_empty() && u.org == crate::run::Org::Personal, "{u:?}");
     }
 
 }

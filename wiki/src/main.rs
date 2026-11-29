@@ -12,6 +12,7 @@ mod peer;
 mod policy;
 mod proxy;
 mod query;
+mod run;
 mod starter;
 mod stream;
 #[cfg(test)]
@@ -218,39 +219,29 @@ fn run_jail_check(args: &[String]) -> Result<(), String> {
     std::fs::write("result.json", serde_json::to_vec(&report).unwrap()).map_err(|e| e.to_string())
 }
 
-/// Asks the starter for one run: stages every file under --files (relative
-/// paths kept), sends --prompt, prints the starter's answer as JSON.
+/// Asks the starter for one jail-check run with --prompt and prints the
+/// starter's answer as JSON; jail-check.sh is its only caller.
 fn run_start(args: &[String]) -> Result<(), String> {
-    let f = flags(args, &["run", "org", "command", "prompt", "files", "socket"])?;
+    let f = flags(args, &["run", "org", "command", "prompt", "socket"])?;
     let need = |k: &str| f.get(k).cloned().ok_or_else(|| format!("--{k} is required"));
-    let prompt = std::fs::read_to_string(need("prompt")?).map_err(|e| format!("--prompt: {e}"))?;
-    let mut files = std::collections::BTreeMap::new();
-    if let Some(dir) = f.get("files") {
-        collect_files(Path::new(dir), Path::new(dir), &mut files)?;
+    // A convenience for the user, not a boundary: the starter socket takes
+    // ingest requests from the same uid, which is how `wiki ingest` works.
+    // What keeps runs metered is that only `wiki ingest` is meant to ask.
+    let command: run::Command = need("command")?.parse()?;
+    if command != run::Command::JailCheck {
+        return Err(format!("wiki start runs only jail-check; {command} runs go through `wiki {command}`"));
     }
-    let req = starter::StartRequest { run: need("run")?, org: need("org")?, command: need("command")?, prompt, files };
+    let req = starter::StartRequest {
+        run: run::RunId::try_from(need("run")?)?,
+        org: need("org")?.parse()?,
+        command,
+        prompt: std::fs::read_to_string(need("prompt")?).map_err(|e| format!("--prompt: {e}"))?,
+        files: Default::default(),
+    };
     let sock = f.get("socket").cloned().unwrap_or_else(|| "/run/wiki/starter.sock".into());
     let resp = starter::ask(Path::new(&sock), &req).map_err(|e| format!("{sock}: {e}"))?;
     println!("{}", serde_json::to_string(&resp).unwrap());
     if resp.ok { Ok(()) } else { Err(resp.error) }
-}
-
-fn collect_files(root: &Path, dir: &Path, out: &mut std::collections::BTreeMap<String, String>) -> Result<(), String> {
-    for e in std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))? {
-        let e = e.map_err(|e| e.to_string())?;
-        let ft = e.file_type().map_err(|e| e.to_string())?;
-        let p = e.path();
-        if ft.is_dir() {
-            collect_files(root, &p, out)?;
-        } else if ft.is_file() {
-            let rel = p.strip_prefix(root).unwrap().to_string_lossy().to_string();
-            let c = std::fs::read_to_string(&p).map_err(|e| format!("{}: {e}", p.display()))?;
-            out.insert(rel, c);
-        } else {
-            return Err(format!("{}: not a regular file or directory", p.display()));
-        }
-    }
-    Ok(())
 }
 
 /// --wiki, or ~/sync/wiki: the one place every command finds the wiki.
@@ -272,11 +263,11 @@ fn run_lint(args: &[String]) -> Result<(), String> {
     let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
     let mut found = 0;
     for org in query::orgs_for(&p_root, &cwd) {
-        let r = lint::lint_org(&wiki.join("pages").join(org));
+        let r = lint::lint_org(&wiki.join("pages").join(org.as_str()));
         if !r.is_empty() {
             found += 1;
         }
-        print!("{}", lint::render(org, &r));
+        print!("{}", lint::render(org.as_str(), &r));
     }
     if found > 0 {
         return Err(format!("findings in {found} org(s)"));
@@ -345,7 +336,8 @@ fn run_ingest(args: &[String]) -> Result<(), String> {
     };
     let source = f.get("source").ok_or("--source is required")?;
     std::fs::create_dir_all(&ing.wiki).map_err(|e| e.to_string())?;
-    let sha = ing.project(f.get("org").map(String::as_str), Path::new(source))?;
+    let org = f.get("org").map(|o| o.parse::<run::Org>()).transpose()?;
+    let sha = ing.project(org, Path::new(source))?;
     println!("{sha}");
     Ok(())
 }

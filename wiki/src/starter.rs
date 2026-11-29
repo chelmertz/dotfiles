@@ -3,7 +3,8 @@
 //! starts wiki-agent@<run>.service and returns its result.json. No path the
 //! user controls is ever followed.
 
-use crate::peer::{ORGS, Registration, valid_command, valid_run_id};
+use crate::peer::Registration;
+use crate::run::{Command, Org, RunId};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs;
@@ -12,14 +13,14 @@ use std::os::fd::AsRawFd;
 use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process;
 use std::time::Duration;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StartRequest {
-    pub run: String,
-    pub org: String,
-    pub command: String,
+    pub run: RunId,
+    pub org: Org,
+    pub command: Command,
     pub prompt: String,
     /// relative path -> content, staged read-only under in/
     pub files: BTreeMap<String, String>,
@@ -104,15 +105,6 @@ pub struct Starter<U: Units> {
 
 impl<U: Units> Starter<U> {
     fn validate(&self, req: &StartRequest) -> Result<(), String> {
-        if !valid_run_id(&req.run) {
-            return Err(format!("bad run id {:?}", req.run));
-        }
-        if !ORGS.contains(&req.org.as_str()) {
-            return Err(format!("bad org {:?}", req.org));
-        }
-        if !valid_command(&req.command) {
-            return Err(format!("bad command {:?}", req.command));
-        }
         if req.prompt.is_empty() || req.prompt.len() > MAX_PROMPT {
             return Err("prompt empty or too large".into());
         }
@@ -139,7 +131,7 @@ impl<U: Units> Starter<U> {
         if let Err(e) = self.validate(req) {
             return fail(e);
         }
-        let run_dir = self.runs_dir.join(&req.run);
+        let run_dir = self.runs_dir.join(req.run.as_str());
         // create_dir, not create_dir_all: a run id is used once, and an
         // existing directory is a reused id or a leftover not to be trusted.
         if let Err(e) = fs::create_dir(&run_dir) {
@@ -149,7 +141,7 @@ impl<U: Units> Starter<U> {
         let _cleanup = Cleanup(|| {
             let _ = fs::remove_file(&reg);
             let _ = fs::remove_dir_all(&run_dir);
-            self.units.cleanup(&req.run);
+            self.units.cleanup(req.run.as_str());
         });
         if let Err(e) = write_new(&run_dir.join(PROMPT_NAME), req.prompt.as_bytes()) {
             return fail(e.to_string());
@@ -164,13 +156,13 @@ impl<U: Units> Starter<U> {
                 return fail(format!("{p}: {e}"));
             }
         }
-        let rb = serde_json::to_vec(&Registration { run: req.run.clone(), org: req.org.clone(), command: req.command.clone() }).unwrap();
+        let rb = serde_json::to_vec(&Registration { run: req.run.clone(), org: req.org, command: req.command }).unwrap();
         if let Err(e) = write_new(&reg, &rb) {
             return fail(format!("registration: {e}"));
         }
-        let (unit_result, run_err) = self.units.run(&req.run);
+        let (unit_result, run_err) = self.units.run(req.run.as_str());
         let mut resp = StartResponse { unit_result, ..Default::default() };
-        match (read_result(&self.result_dir.join(&req.run).join(RESULT_NAME)), run_err) {
+        match (read_result(&self.result_dir.join(req.run.as_str()).join(RESULT_NAME)), run_err) {
             (Err(e), Err(r)) => resp.error = format!("agent unit: {r}; no result: {e}"),
             (Err(e), Ok(())) => resp.error = format!("no result: {e}"),
             (Ok(res), run_err) => {
@@ -212,7 +204,8 @@ impl<U: Units> Starter<U> {
             let mut de = serde_json::Deserializer::from_reader(&mut lim);
             match StartRequest::deserialize(&mut de) {
                 Ok(r) => r,
-                Err(_) => return reply(StartResponse { error: "bad or oversized request".into(), ..Default::default() }),
+                // Run id, org and command are checked here, by their types.
+                Err(e) => return reply(StartResponse { error: format!("bad or oversized request: {e}"), ..Default::default() }),
             }
         };
         let resp = self.start(&req);
@@ -285,8 +278,8 @@ impl Systemd {
 impl Units for Systemd {
     fn run(&self, run: &str) -> (String, Result<(), String>) {
         let unit = Self::unit(run);
-        let started = Command::new(&self.systemctl).args(["start", &unit]).status();
-        let result = match Command::new(&self.systemctl).args(["show", "--property=Result", "--value", &unit]).output() {
+        let started = process::Command::new(&self.systemctl).args(["start", &unit]).status();
+        let result = match process::Command::new(&self.systemctl).args(["show", "--property=Result", "--value", &unit]).output() {
             Ok(o) if o.status.success() && !o.stdout.trim_ascii().is_empty() => String::from_utf8_lossy(&o.stdout).trim().to_string(),
             _ => "unknown".into(),
         };
@@ -303,12 +296,12 @@ impl Units for Systemd {
     /// the starter cannot reach under ProtectSystem=strict.
     fn cleanup(&self, run: &str) {
         let unit = Self::unit(run);
-        match Command::new(&self.systemctl).args(["clean", "--what=state", &unit]).output() {
+        match process::Command::new(&self.systemctl).args(["clean", "--what=state", &unit]).output() {
             Ok(o) if o.status.success() => {}
             Ok(o) => eprintln!("starter: clean {unit}: {} {}", o.status, String::from_utf8_lossy(&o.stderr)),
             Err(e) => eprintln!("starter: clean {unit}: {e}"),
         }
-        let _ = Command::new(&self.systemctl).args(["reset-failed", &unit]).status();
+        let _ = process::Command::new(&self.systemctl).args(["reset-failed", &unit]).status();
     }
 }
 
@@ -335,7 +328,7 @@ mod tests {
             let (runs, reg, res) = &self.dirs;
             let prompt = fs::read_to_string(runs.join(run).join(PROMPT_NAME)).unwrap_or_default();
             let file = fs::read_to_string(runs.join(run).join(STAGED).join("pages/eversports/queue.md")).unwrap_or_default();
-            *self.saw.borrow_mut() = (prompt, file, lookup_run(reg, run).ok());
+            *self.saw.borrow_mut() = (prompt, file, lookup_run(reg, &RunId::try_from(run).unwrap()).ok());
             let d = res.join(run);
             fs::create_dir_all(&d).unwrap();
             (self.write)(&d).unwrap();
@@ -370,9 +363,9 @@ mod tests {
 
     fn good() -> StartRequest {
         StartRequest {
-            run: "r1".into(),
-            org: "eversports".into(),
-            command: "ingest".into(),
+            run: RunId::try_from("r1").unwrap(),
+            org: Org::Eversports,
+            command: Command::Ingest,
             prompt: "distil in/item.md".into(),
             files: [("item.md".to_string(), "# Decisions".to_string()), ("pages/eversports/queue.md".to_string(), "queue facts".to_string())].into(),
         }
@@ -386,7 +379,7 @@ mod tests {
         assert_eq!(resp, StartResponse { ok: true, unit_result: "success".into(), result: r#"{"pages":[]}"#.into(), ..Default::default() });
         let saw = s.units.saw.borrow().clone();
         assert_eq!((saw.0.as_str(), saw.1.as_str()), ("distil in/item.md", "queue facts"));
-        assert_eq!(saw.2, Some(Registration { run: "r1".into(), org: "eversports".into(), command: "ingest".into() }));
+        assert_eq!(saw.2, Some(Registration { run: RunId::try_from("r1").unwrap(), org: Org::Eversports, command: Command::Ingest }));
         for p in [s.runs_dir.join("r1"), s.registry.join("r1.json"), s.result_dir.join("r1")] {
             assert!(fs::symlink_metadata(&p).is_err(), "{p:?} left behind");
         }
@@ -396,10 +389,6 @@ mod tests {
     #[test]
     fn refuses_bad_requests() {
         let edits: Vec<(&str, Box<dyn Fn(&mut StartRequest)>)> = vec![
-            ("run id with dash", Box::new(|r| r.run = "a-b".into())),
-            ("run id traversal", Box::new(|r| r.run = "../x".into())),
-            ("unknown org", Box::new(|r| r.org = "acme".into())),
-            ("bad command", Box::new(|r| r.command = "Ingest!".into())),
             ("empty prompt", Box::new(|r| r.prompt.clear())),
             ("dotdot path", Box::new(|r| { r.files.insert("../../etc/x.md".into(), String::new()); })),
             ("hidden segment", Box::new(|r| { r.files.insert("pages/.claude/x.md".into(), String::new()); })),
@@ -456,13 +445,14 @@ mod tests {
         assert!(!resp.ok && resp.unit_result == "exit-code" && !resp.result.is_empty() && !resp.error.is_empty(), "{resp:?}");
     }
 
-    fn ask(sock: &Path, req: Option<&StartRequest>) -> StartResponse {
+    fn ask(sock: &Path, req: Option<&[u8]>) -> StartResponse {
         let c = UnixStream::connect(sock).unwrap();
         c.set_read_timeout(Some(Duration::from_secs(120))).unwrap();
         if let Some(r) = req {
             // The server may already have refused and closed; its reply is
             // still readable.
-            let _ = (&c).write_all(&serde_json::to_vec(r).unwrap());
+            let _ = (&c).write_all(r);
+            let _ = c.shutdown(std::net::Shutdown::Write);
         }
         let mut line = String::new();
         io::BufReader::new(&c).read_line(&mut line).unwrap();
@@ -472,15 +462,37 @@ mod tests {
     /// The Fake holds RefCells, so serving runs on this thread; the client
     /// thread connects and asks.
     fn serve_once(s: Starter<Fake>, req: Option<StartRequest>) -> StartResponse {
+        serve_raw(s, req.map(|r| serde_json::to_vec(&r).unwrap()))
+    }
+
+    fn serve_raw(s: Starter<Fake>, req: Option<Vec<u8>>) -> StartResponse {
         let sock = std::env::temp_dir().join(format!("wiki-starter-{}-{:?}.sock", std::process::id(), std::thread::current().id()));
         let _ = fs::remove_file(&sock);
         let l = UnixListener::bind(&sock).unwrap();
         let sock2 = sock.clone();
-        let client = std::thread::spawn(move || ask(&sock2, req.as_ref()));
+        let client = std::thread::spawn(move || ask(&sock2, req.as_deref()));
         let (c, _) = l.accept().unwrap();
         s.handle(c);
         let _ = fs::remove_file(&sock);
         client.join().unwrap()
+    }
+
+    /// Run id, org and command are refused while the request is read, and
+    /// the reply says why.
+    #[test]
+    fn refuses_bad_fields_on_the_wire() {
+        let good = serde_json::to_value(good()).unwrap();
+        for (field, bad, why) in [("run", "a-b", "bad run id"), ("run", "../x", "bad run id"), ("org", "acme", "unknown variant"), ("command", "Ingest!", "unknown variant"), ("command", "re-ingest", "unknown variant")] {
+            let dir = TempDir::new();
+            let s = starter(&dir);
+            let mut req = good.clone();
+            req[field] = bad.into();
+            let resp = serve_raw(s, Some(serde_json::to_vec(&req).unwrap()));
+            assert!(!resp.ok && resp.error.contains(why), "{field}={bad}: {resp:?}");
+        }
+        // The unedited request passes the same path.
+        let dir = TempDir::new();
+        assert!(serve_raw(starter(&dir), Some(serde_json::to_vec(&good).unwrap())).ok);
     }
 
     #[test]

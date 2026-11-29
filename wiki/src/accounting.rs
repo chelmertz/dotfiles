@@ -3,6 +3,7 @@
 //! at worst an over-count: the budget fails closed.
 
 use crate::peer::Registration;
+use crate::run::{Command, Org, RunId};
 use crate::policy::{Refusal, refuse};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -16,11 +17,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 /// One run's token use as Anthropic reported it, plus what the proxy charged.
 /// Budgeted tokens are input + cache writes + output; cache reads are
 /// recorded but not budgeted.
-#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
+/// No Default: a record always belongs to one registered run.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Usage {
-    pub run: String,
-    pub org: String,
-    pub command: String,
+    pub run: RunId,
+    pub org: Org,
+    pub command: Command,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub model: String,
     pub requests: i64,
@@ -49,6 +51,26 @@ pub struct Reported {
     pub output: i64,
 }
 
+impl Usage {
+    /// The empty record of a registered run.
+    pub fn new(rr: &Registration) -> Usage {
+        Usage {
+            run: rr.run.clone(),
+            org: rr.org,
+            command: rr.command,
+            model: String::new(),
+            requests: 0,
+            input_tokens: 0,
+            cache_write_tokens: 0,
+            cache_read_tokens: 0,
+            output_tokens: 0,
+            charged_tokens: 0,
+            unsettled_requests: 0,
+            refusals: BTreeMap::new(),
+        }
+    }
+}
+
 impl Reported {
     fn budgeted(&self) -> i64 {
         self.input + self.cache_write + self.output
@@ -74,7 +96,7 @@ impl Accounts {
         self.dir.join("budget.json")
     }
 
-    fn usage_path(&self, run: &str) -> PathBuf {
+    fn usage_path(&self, run: &RunId) -> PathBuf {
         self.dir.join("usage").join(format!("{run}.json"))
     }
 
@@ -92,14 +114,14 @@ impl Accounts {
     }
 
     fn load_run(&self, rr: &Registration) -> Result<Usage, String> {
-        let fresh = Usage { run: rr.run.clone(), org: rr.org.clone(), command: rr.command.clone(), ..Default::default() };
+        let fresh = Usage::new(rr);
         match fs::read(self.usage_path(&rr.run)) {
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(fresh),
             Err(_) => Err(STATE.into()),
             Ok(b) => {
                 let u: Usage = serde_json::from_slice(&b).map_err(|_| STATE.to_string())?;
-                if u.org != rr.org || u.command != rr.command {
-                    return Err(format!("run {} re-registered with another org or command", rr.run));
+                if u.run != rr.run || u.org != rr.org || u.command != rr.command {
+                    return Err(format!("run {} re-registered with another run, org or command", rr.run));
                 }
                 Ok(u)
             }
@@ -223,7 +245,25 @@ mod tests {
     use std::sync::atomic::AtomicBool;
 
     fn rr() -> Registration {
-        Registration { run: "r1".into(), org: "personal".into(), command: "ingest".into() }
+        Registration { run: RunId::try_from("r1").unwrap(), org: Org::Personal, command: Command::Ingest }
+    }
+
+    #[test]
+    fn a_usage_file_of_another_registration_is_refused() {
+        let dir = TempDir::new();
+        let a = Accounts::new(dir.path(), 1000, 1000, Box::new(local_today));
+        a.reserve(&rr(), "m", 5).unwrap();
+        for other in [
+            Registration { org: Org::Eversports, ..rr() },
+            Registration { command: Command::JailCheck, ..rr() },
+        ] {
+            assert!(a.reserve(&other, "m", 5).is_err(), "{other:?}");
+        }
+        // A file under r1's name that records run r2.
+        let mut u = Usage::new(&rr());
+        u.run = RunId::try_from("r2").unwrap();
+        write_json(&a.usage_path(&rr().run), &u).unwrap();
+        assert!(a.reserve(&rr(), "m", 5).is_err());
     }
 
     #[test]

@@ -6,7 +6,7 @@
 //! is followed, run or trusted as a path outside pages/<org>/.
 
 use crate::accounting::Usage;
-use crate::peer::{ORGS, valid_run_id};
+use crate::run::{Command, Org, Outcome, Printable, RunId, hidden_char};
 use crate::starter::{MAX_FILES, MAX_STAGED, StartRequest, StartResponse, valid_staged_path};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -15,7 +15,7 @@ use std::io::{self, Read, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Component, Path, PathBuf};
-use std::process::Command;
+use std::process;
 
 /// What a run is asked to return.
 #[derive(Debug, Deserialize)]
@@ -31,19 +31,38 @@ pub struct AgentPage {
     pub content: String,
 }
 
-/// One row of meta/usage/<org>.jsonl.
+/// One row of meta/usage/<org>.jsonl, as the wrapper writes it. `wiki
+/// usage` reads rows leniently (usage.rs), not through this type.
 #[derive(Debug, Serialize, Deserialize, PartialEq)]
 pub struct UsageRow {
-    pub run: String,
-    pub command: String,
-    pub org: String,
+    pub run: RunId,
+    pub command: Command,
+    pub org: Org,
     pub source: String,
     pub start: String,
     pub end: String,
-    pub outcome: String,
+    pub outcome: Outcome,
     pub pages: usize,
     /// The proxy's record for the run; absent if the run never reached it.
     pub usage: Option<Usage>,
+    /// Why a proxy record that exists was not taken: unreadable, or about
+    /// another run, org or command. Its tokens are then unknown, not zero.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage_error: Option<String>,
+}
+
+/// Pages that passed every rule in `validate`: the only input of `write_pages`.
+#[derive(Debug)]
+pub struct CheckedPages(Vec<AgentPage>);
+
+impl CheckedPages {
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = &AgentPage> {
+        self.0.iter()
+    }
 }
 
 pub const MAX_PAGES: usize = 50;
@@ -80,7 +99,7 @@ pub const MAX_ATTEMPTS: usize = 2;
 /// Appended to the prompt of a retry. The reason quotes the refused text,
 /// which came from the model, so it is cut short and stays data.
 pub fn retry_note(why: &str) -> String {
-    let why: String = printable(why).chars().take(1000).collect();
+    let why: String = Printable::new(why).as_str().chars().take(1000).collect();
     format!("\nA previous attempt was refused by the page checker, which said: {why}\nReturn a corrected result that keeps to every rule above.\n")
 }
 
@@ -116,11 +135,6 @@ pub fn valid_page_path(p: &str) -> Result<(), String> {
         return Err(format!("{p:?}: reserved name"));
     }
     Ok(())
-}
-
-/// Invisible or direction-changing characters that could hide text.
-fn hidden_char(c: char) -> bool {
-    (c.is_control() && c != '\n') || matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2069}' | '\u{FEFF}')
 }
 
 /// A link target: https, or a relative page path that stays inside the org.
@@ -247,7 +261,7 @@ pub fn escape_html(c: &str) -> String {
 }
 
 /// Validates the agent's result; returns the pages to write.
-pub fn validate(result: &str) -> Result<Vec<AgentPage>, String> {
+pub fn validate(result: &str) -> Result<CheckedPages, String> {
     let r: AgentResult = serde_json::from_str(result).map_err(|e| format!("result.json: {e}"))?;
     if r.pages.len() > MAX_PAGES {
         return Err(format!("{} pages, at most {MAX_PAGES}", r.pages.len()));
@@ -260,7 +274,7 @@ pub fn validate(result: &str) -> Result<Vec<AgentPage>, String> {
         }
         lint_content(&p.content).map_err(|e| format!("{:?}: {e}", p.path))?;
     }
-    Ok(r.pages.into_iter().map(|p| AgentPage { content: escape_html(&p.content), ..p }).collect())
+    Ok(CheckedPages(r.pages.into_iter().map(|p| AgentPage { content: escape_html(&p.content), ..p }).collect()))
 }
 
 /// Creates or walks rel under root, refusing any component that exists as
@@ -309,9 +323,9 @@ fn append_line(root: &Path, rel: &Path, line: &str) -> Result<(), String> {
     writeln!(f, "{line}").and_then(|_| f.sync_all()).map_err(|e| e.to_string())
 }
 
-pub fn write_pages(root: &Path, org: &str, pages: &[AgentPage]) -> Result<(), String> {
-    for p in pages {
-        write_file(root, &Path::new("pages").join(org).join(&p.path), p.content.as_bytes())?;
+pub fn write_pages(root: &Path, org: Org, pages: &CheckedPages) -> Result<(), String> {
+    for p in pages.iter() {
+        write_file(root, &Path::new("pages").join(org.as_str()).join(&p.path), p.content.as_bytes())?;
     }
     Ok(())
 }
@@ -367,17 +381,13 @@ pub fn read_pages(org_dir: &Path) -> Result<BTreeMap<String, String>, String> {
 
 /// The org of an item: from where it lives under ~/p (m/ is the employer,
 /// personal/ is personal). Anything else is refused.
-pub fn org_of(p_root: &Path, source: &Path) -> Result<&'static str, String> {
+pub fn org_of(p_root: &Path, source: &Path) -> Result<Org, String> {
     let root = fs::canonicalize(p_root).map_err(|e| format!("{}: {e}", p_root.display()))?;
     let src = fs::canonicalize(source).map_err(|e| format!("{}: {e}", source.display()))?;
     let rel = src.strip_prefix(&root).map_err(|_| format!("{} is not under {}", src.display(), root.display()))?;
     let mut parts = rel.components().map(|c| c.as_os_str().to_string_lossy().to_string());
     let ns = parts.next().unwrap_or_default();
-    match ns.as_str() {
-        "m" => Ok("eversports"),
-        "personal" => Ok("personal"),
-        other => Err(format!("{} is in namespace {other:?}, which maps to no org", src.display())),
-    }
+    Org::of_namespace(&ns).ok_or_else(|| format!("{} is in namespace {ns:?}, which maps to no org", src.display()))
 }
 
 /// Git with the user's configuration, hooks and symlinks out of reach.
@@ -388,7 +398,7 @@ pub struct Git {
 
 impl Git {
     pub fn run(&self, args: &[&str]) -> Result<String, String> {
-        let out = Command::new("git")
+        let out = process::Command::new("git")
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .env("GIT_DIR", &self.git_dir)
@@ -450,11 +460,6 @@ fn lock(path: &Path) -> Result<Lock, String> {
     Err("another wiki ingest is running".into())
 }
 
-/// Agent- or tool-derived text made safe for a terminal and a commit message.
-fn printable(s: &str) -> String {
-    s.chars().map(|c| if c.is_control() || hidden_char(c) { '?' } else { c }).collect()
-}
-
 pub struct Ingest<R: Runner> {
     pub wiki: PathBuf,       // ~/sync/wiki
     pub git: Git,            // git dir ~/.local/state/wiki/git, work tree ~/sync/wiki
@@ -469,10 +474,26 @@ pub struct Ingest<R: Runner> {
 }
 
 impl<R: Runner> Ingest<R> {
+    /// The proxy's record of one run. Neither value when the run never
+    /// reached the proxy; an error when a record exists but cannot be taken.
+    fn read_usage(&self, run: &RunId, org: Org) -> (Option<Usage>, Option<String>) {
+        let p = self.usage_dir.join(format!("{run}.json"));
+        let b = match fs::read(&p) {
+            Ok(b) => b,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return (None, None),
+            Err(e) => return (None, Some(Printable::new(&format!("{}: {e}", p.display())).to_string())),
+        };
+        match serde_json::from_slice::<Usage>(&b) {
+            Ok(u) if u.run == *run && u.org == org && u.command == Command::Ingest => (Some(u), None),
+            Ok(u) => (None, Some(format!("proxy record is for run {} org {} command {}", u.run, u.org, u.command))),
+            Err(e) => (None, Some(Printable::new(&format!("proxy record unreadable: {e}")).to_string())),
+        }
+    }
+
     /// Ingests one ~/p project folder; `org`, if given, must match where it
     /// lives. Returns the commit. Nothing is spent before every check that
     /// can fail without the agent has passed.
-    pub fn project(&self, org: Option<&str>, source: &Path) -> Result<String, String> {
+    pub fn project(&self, org: Option<Org>, source: &Path) -> Result<String, String> {
         let derived = org_of(&self.p_root, source)?;
         if let Some(o) = org {
             if o != derived {
@@ -480,7 +501,6 @@ impl<R: Runner> Ingest<R> {
             }
         }
         let org = derived;
-        debug_assert!(ORGS.contains(&org));
         let name = source.file_name().map(|n| n.to_string_lossy().to_string()).ok_or("source has no name")?;
         if valid_page_path(&format!("{name}.md")).is_err() {
             return Err(format!("project name {name:?} is not a lowercase slug"));
@@ -490,7 +510,11 @@ impl<R: Runner> Ingest<R> {
         // Never discard anything: a dirty wiki stops the ingest instead.
         let dirty = self.git.run(&["status", "--porcelain", "--untracked-files=all"])?;
         if !dirty.is_empty() {
-            return Err(format!("uncommitted changes in {}; commit or remove them first:\n{}", self.wiki.display(), printable(&dirty)));
+            return Err(format!(
+                "uncommitted changes in {}; commit them first (meta/usage rows record tokens already spent; anything else may be removed):\n{}",
+                self.wiki.display(),
+                Printable::new(&dirty)
+            ));
         }
 
         // Exactly the bytes that are scanned are the bytes kept and sent.
@@ -511,60 +535,75 @@ impl<R: Runner> Ingest<R> {
                 files.insert(format!("item/{}", f.to_ascii_lowercase()), text);
             }
         }
-        files.extend(read_pages(&self.wiki.join("pages").join(org))?);
+        files.extend(read_pages(&self.wiki.join("pages").join(org.as_str()))?);
         let total: usize = files.values().map(String::len).sum();
         if files.len() > MAX_FILES || total > MAX_STAGED || files.keys().any(|k| !valid_staged_path(k)) {
             return Err(format!("{} files / {total} bytes exceed what one run can stage", files.len()));
         }
 
+        // Every id is checked before the first run, so no later check can
+        // return early and lose the row of a run that spent tokens.
+        let ids = (0..MAX_ATTEMPTS).map(|_| RunId::try_from((self.run_id)())).collect::<Result<Vec<_>, _>>()?;
+
         // A result the page rules refuse gets one more run, told why. Every
         // attempt may have spent tokens, so each gets its own usage row.
         let mut rows = Vec::new();
-        let mut pages = Vec::new();
+        let mut pages: Option<CheckedPages> = None;
         let mut retry_reason: Option<String> = None;
-        for attempt in 0..MAX_ATTEMPTS {
-            let run = (self.run_id)();
-            if !valid_run_id(&run) {
-                return Err(format!("bad run id {run:?}"));
-            }
+        for (attempt, run) in ids.into_iter().enumerate() {
             let mut text = prompt(&name, &files);
             if let Some(why) = &retry_reason {
                 text.push_str(&retry_note(why));
             }
             let start = (self.now)();
-            let resp = self.runner.start(&StartRequest { run: run.clone(), org: org.into(), command: "ingest".into(), prompt: text, files: files.clone() });
+            let resp = self.runner.start(&StartRequest { run: run.clone(), org, command: Command::Ingest, prompt: text, files: files.clone() });
             let end = (self.now)();
+            // The retry is told the checker's own words; the row keeps them printable.
+            let mut rejected = None;
             let (outcome, got) = match resp {
-                Err(e) => (format!("starter: {e}"), Vec::new()),
-                Ok(r) if !r.ok => (format!("run failed: {}", r.error), Vec::new()),
+                Err(e) => (Outcome::Starter(Printable::new(&e.to_string())), None),
+                Ok(r) if !r.ok => (Outcome::RunFailed(Printable::new(&r.error)), None),
                 Ok(r) => match validate(&r.result) {
-                    Ok(p) => ("ok".to_string(), p),
-                    Err(e) => (format!("rejected: {e}"), Vec::new()),
+                    Ok(p) => (Outcome::Ok, Some(p)),
+                    Err(e) => {
+                        let o = Outcome::Rejected(Printable::new(&e));
+                        rejected = Some(e);
+                        (o, None)
+                    }
                 },
             };
-            let usage = fs::read(self.usage_dir.join(format!("{run}.json"))).ok().and_then(|b| serde_json::from_slice::<Usage>(&b).ok());
-            rows.push(UsageRow { run, command: "ingest".into(), org: org.into(), source: format!("p/{name}"), start, end, outcome: printable(&outcome), pages: got.len(), usage });
+            let (usage, usage_error) = self.read_usage(&run, org);
+            let n = got.as_ref().map_or(0, CheckedPages::len);
+            rows.push(UsageRow { run, command: Command::Ingest, org, source: format!("p/{name}"), start, end, outcome, pages: n, usage, usage_error });
             pages = got;
-            match outcome.strip_prefix("rejected: ") {
-                Some(why) if attempt + 1 < MAX_ATTEMPTS => retry_reason = Some(why.to_string()),
+            match rejected {
+                Some(why) if attempt + 1 < MAX_ATTEMPTS => retry_reason = Some(why),
                 _ => break,
             }
         }
+
+        // Pages and the raw copy go in together or not at all; a failure is
+        // the last run's outcome, so its row never says ok for lost pages.
+        let raw_dir = Path::new("raw").join(org.as_str()).join("projects").join(&name);
+        let written = pages
+            .as_ref()
+            .map_or(Ok(()), |p| write_pages(&self.wiki, org, p))
+            .and_then(|_| item.iter().try_for_each(|(f, b)| write_file(&self.wiki, &raw_dir.join(f), b)));
         let last = rows.last_mut().expect("at least one attempt");
-        if let Err(e) = write_pages(&self.wiki, org, &pages) {
+        if let Err(e) = written {
             // The tree was clean, so this removes only what was just written.
-            let pages_org = format!("pages/{org}");
-            if self.git.has_head() {
-                let _ = self.git.run(&["checkout", "-q", "--", &pages_org]);
+            for dir in [format!("pages/{org}"), format!("raw/{org}")] {
+                if self.git.has_head() {
+                    let _ = self.git.run(&["checkout", "-q", "--", &dir]);
+                }
+                let _ = self.git.run(&["clean", "-q", "-fd", "--", &dir]);
             }
-            let _ = self.git.run(&["clean", "-q", "-fd", "--", &pages_org]);
-            last.outcome = printable(&format!("write failed: {e}"));
+            last.outcome = Outcome::WriteFailed(Printable::new(&e));
             last.pages = 0;
         }
         let (run, outcome) = (last.run.clone(), last.outcome.clone());
-        for (f, b) in &item {
-            write_file(&self.wiki, &Path::new("raw").join(org).join("projects").join(&name).join(f), b)?;
-        }
+        // Last, with the outcome final; a failure from here on leaves the rows
+        // on disk, and the next ingest asks for them to be committed.
         for row in &rows {
             append_line(&self.wiki, &Path::new("meta").join("usage").join(format!("{org}.jsonl")), &serde_json::to_string(row).unwrap())?;
         }
@@ -572,7 +611,7 @@ impl<R: Runner> Ingest<R> {
         self.git.run(&["add", "-A", "--", "."])?;
         self.git.run(&["commit", "-q", "-m", &format!("ingest p/{name} into {org} (run {run}): {outcome}")])?;
         let sha = self.git.run(&["rev-parse", "HEAD"])?;
-        if outcome != "ok" {
+        if !outcome.is_ok() {
             return Err(format!("{outcome} (run recorded in {sha})"));
         }
         Ok(sha)
@@ -603,7 +642,7 @@ fn scan_copy(item: &BTreeMap<&str, Vec<u8>>, scan: fn(&Path) -> Result<(), Strin
 /// scanned directory (it holds only fixed names), no environment config, and
 /// in-file `gitleaks:allow` comments ignored. Exit 2 means a finding.
 pub fn gitleaks_scan(dir: &Path) -> Result<(), String> {
-    let out = Command::new("gitleaks")
+    let out = process::Command::new("gitleaks")
         .env_remove("GITLEAKS_CONFIG")
         .env_remove("GITLEAKS_CONFIG_TOML")
         .args(["detect", "--no-git", "--no-banner", "--redact", "--exit-code", "2", "--ignore-gitleaks-allow", "--gitleaks-ignore-path"])
@@ -615,7 +654,7 @@ pub fn gitleaks_scan(dir: &Path) -> Result<(), String> {
     match out.status.code() {
         Some(0) => Ok(()),
         Some(2) => Err("gitleaks found a possible secret in the item; nothing ingested".into()),
-        _ => Err(format!("gitleaks failed ({}); nothing ingested: {}", out.status, printable(String::from_utf8_lossy(&out.stderr).trim()))),
+        _ => Err(format!("gitleaks failed ({}); nothing ingested: {}", out.status, Printable::new(String::from_utf8_lossy(&out.stderr).trim()))),
     }
 }
 
@@ -651,6 +690,7 @@ pub fn now_utc() -> String {
 mod tests {
     use super::*;
     use crate::testutil::TempDir;
+    use crate::run::valid_run_id;
     use std::cell::RefCell;
 
     struct Fake {
@@ -727,10 +767,10 @@ mod tests {
         assert!(fs::read_to_string(r.wiki().join("pages/personal/tools/backup.md")).unwrap().contains("restic"));
         assert!(r.wiki().join("raw/personal/projects/cancel-dropbox/JOURNAL.md").is_file());
         let rows = r.rows("personal");
-        assert_eq!((rows[0].outcome.as_str(), rows[0].pages, rows[0].org.as_str()), ("ok", 1, "personal"));
+        assert_eq!((rows[0].outcome.to_string().as_str(), rows[0].pages, rows[0].org.as_str()), ("ok", 1, "personal"));
         assert_eq!(rows[0].usage.as_ref().unwrap().charged_tokens, 4410);
         let saw = f.saw.borrow().clone().unwrap();
-        assert_eq!(saw.org, "personal");
+        assert_eq!(saw.org, Org::Personal);
         assert!(saw.files.contains_key("item/decisions.md") && !saw.files.keys().any(|k| k.contains("journal")), "{:?}", saw.files.keys());
         assert!(saw.prompt.contains("\n- in/item/decisions.md (cite as: cancel-dropbox DECISIONS.md)\n"), "{}", saw.prompt);
         for k in saw.files.keys() {
@@ -749,13 +789,13 @@ mod tests {
             fs::create_dir_all(d).unwrap();
         }
         let p = r.d.path().join("p");
-        assert_eq!(org_of(&p, &r.src).unwrap(), "personal");
-        assert_eq!(org_of(&p, &work).unwrap(), "eversports");
+        assert_eq!(org_of(&p, &r.src).unwrap(), Org::Personal);
+        assert_eq!(org_of(&p, &work).unwrap(), Org::Eversports);
         assert!(org_of(&p, &arch).is_err());
         assert!(org_of(&p, &other).is_err());
         assert!(org_of(&p, &r.d.path()).is_err());
         let f = fake(GOOD);
-        let err = r.ingest(&f).project(Some("personal"), &work).unwrap_err();
+        let err = r.ingest(&f).project(Some(Org::Personal), &work).unwrap_err();
         assert!(err.contains("belongs to eversports"), "{err}");
         assert!(f.saw.borrow().is_none(), "nothing spent");
     }
@@ -769,7 +809,7 @@ mod tests {
         assert!(!r.wiki().join("pages/personal/x.md").exists());
         let rows = r.rows("personal");
         assert_eq!(rows.len(), MAX_ATTEMPTS, "one row per attempt: {rows:?}");
-        assert!(rows.iter().all(|w| w.outcome.starts_with("rejected") && w.pages == 0), "{rows:?}");
+        assert!(rows.iter().all(|w| matches!(w.outcome, Outcome::Rejected(_)) && w.pages == 0), "{rows:?}");
     }
 
     /// A refused result gets one more run, told what was wrong; both
@@ -792,7 +832,7 @@ mod tests {
         assert!(!reqs[0].prompt.contains("refused") && reqs[1].prompt.contains("image"), "{}", reqs[1].prompt);
         assert!(r.wiki().join("pages/personal/tools/backup.md").is_file() && !r.wiki().join("pages/personal/x.md").exists());
         let rows = r.rows("personal");
-        assert_eq!(rows.iter().map(|w| (w.outcome.split(':').next().unwrap(), w.pages)).collect::<Vec<_>>(), [("rejected", 0), ("ok", 1)]);
+        assert_eq!(rows.iter().map(|w| (w.outcome.kind(), w.pages)).collect::<Vec<_>>(), [("rejected", 0), ("ok", 1)]);
     }
 
     #[test]
@@ -807,7 +847,7 @@ mod tests {
         let mut f = fake(GOOD);
         f.fail = true;
         assert!(r.ingest(&f).project(None, &r.src).is_err());
-        assert!(r.rows("personal")[0].outcome.starts_with("starter:"));
+        assert!(r.rows("personal")[0].outcome.to_string().starts_with("starter:"));
     }
 
     #[test]
@@ -842,6 +882,79 @@ mod tests {
         assert!(!r.wiki().join("pages/personal/a.md").exists(), "partial write rolled back");
         assert_eq!(r.rows("personal")[0].pages, 0);
         assert_eq!(ing.git.run(&["status", "--porcelain"]).unwrap(), "", "run recorded and committed");
+    }
+
+    /// Tokens are spent once the run is back: its row is written before raw/,
+    /// so a raw write that fails still leaves the record of what was paid.
+    #[test]
+    fn a_failed_raw_write_is_the_runs_outcome_and_nothing_is_half_written() {
+        let r = rig();
+        let f = fake(GOOD);
+        let ing = r.ingest(&f);
+        ing.git.ensure().unwrap();
+        fs::create_dir_all(r.wiki().join("raw/personal")).unwrap();
+        fs::write(r.wiki().join("raw/personal/projects"), "x").unwrap();
+        ing.git.run(&["add", "-A"]).unwrap();
+        ing.git.run(&["commit", "-q", "-m", "seed"]).unwrap();
+        let err = ing.project(None, &r.src).unwrap_err();
+        assert!(err.contains("write failed"), "{err}");
+        let rows = r.rows("personal");
+        assert_eq!(rows.len(), 1);
+        assert!(matches!(rows[0].outcome, Outcome::WriteFailed(_)) && rows[0].pages == 0, "{rows:?}");
+        assert_eq!(rows[0].usage.as_ref().unwrap().charged_tokens, 4410);
+        assert!(!r.wiki().join("pages/personal/tools/backup.md").exists(), "pages rolled back with the raw copy");
+        assert_eq!(ing.git.run(&["status", "--porcelain"]).unwrap(), "", "row committed");
+    }
+
+    /// Ids are checked before the first run: a bad second id costs no run.
+    #[test]
+    fn a_bad_run_id_stops_before_anything_is_spent() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static CALLS: AtomicUsize = AtomicUsize::new(0);
+        let r = rig();
+        // The first run would be rejected and retried under the bad second id.
+        let f = fake(r#"{"pages":[{"path":"BAD.md","content":"x"}]}"#);
+        let mut ing = r.ingest(&f);
+        ing.run_id = || if CALLS.fetch_add(1, Ordering::SeqCst) == 0 { "run1".into() } else { "Not-An-Id".into() };
+        assert!(ing.project(None, &r.src).unwrap_err().contains("bad run id"));
+        assert!(f.saw.borrow().is_none(), "no run started");
+    }
+
+    /// Rows left on disk by a failed commit are what the next ingest asks to keep.
+    #[test]
+    fn dirty_usage_rows_are_to_be_committed() {
+        let r = rig();
+        let f = fake(GOOD);
+        let ing = r.ingest(&f);
+        ing.git.ensure().unwrap();
+        append_line(&r.wiki(), Path::new("meta/usage/personal.jsonl"), "{}").unwrap();
+        let err = ing.project(None, &r.src).unwrap_err();
+        assert!(err.contains("commit them first") && err.contains("meta/usage"), "{err}");
+    }
+
+    #[test]
+    fn a_proxy_record_that_cannot_be_taken_is_named_in_the_row() {
+        for (record, why) in [
+            (r#"{"run":"run1","org":"eversports","command":"ingest","requests":1,"input_tokens":1,"cache_write_tokens":0,"cache_read_tokens":0,"output_tokens":1,"charged_tokens":2,"unsettled_requests":0}"#, "org eversports"),
+            (r#"{"run":"run9","org":"personal","command":"ingest","requests":1,"input_tokens":1,"cache_write_tokens":0,"cache_read_tokens":0,"output_tokens":1,"charged_tokens":2,"unsettled_requests":0}"#, "run run9"),
+            (r#"{"run":"run1","org":"personal","command":"jail-check","requests":1,"input_tokens":1,"cache_write_tokens":0,"cache_read_tokens":0,"output_tokens":1,"charged_tokens":2,"unsettled_requests":0}"#, "command jail-check"),
+            ("{not json", "unreadable"),
+        ] {
+            let r = rig();
+            fs::write(r.d.path().join("usage/run1.json"), record).unwrap();
+            let f = fake(GOOD);
+            r.ingest(&f).project(None, &r.src).unwrap();
+            let row = &r.rows("personal")[0];
+            assert!(row.usage.is_none(), "{why}: {row:?}");
+            assert!(row.usage_error.as_deref().unwrap_or("").contains(why), "{why}: {row:?}");
+        }
+        // No record at all is "never reached the proxy", not an error.
+        let r = rig();
+        fs::remove_file(r.d.path().join("usage/run1.json")).unwrap();
+        let f = fake(GOOD);
+        r.ingest(&f).project(None, &r.src).unwrap();
+        let row = &r.rows("personal")[0];
+        assert!(row.usage.is_none() && row.usage_error.is_none(), "{row:?}");
     }
 
     /// A committed symlink stays a symlink on disk; a page under it must not
@@ -881,7 +994,7 @@ mod tests {
         let err = ing.project(None, &r.src).unwrap_err();
         assert!(!err.contains('\u{1b}') && !err.contains('\u{7}'), "{err:?}");
         let row = &r.rows("personal")[0];
-        assert!(!row.outcome.contains('\u{1b}'), "{:?}", row.outcome);
+        assert!(!row.outcome.to_string().contains('\u{1b}'), "{:?}", row.outcome);
     }
 
     #[test]
@@ -1018,7 +1131,7 @@ mod tests {
             assert_eq!(escape_html(input), want, "{input:?}");
         }
         let pages = validate(r#"{"pages":[{"path":"a.md","content":"<img src=x onerror=y>"}]}"#).unwrap();
-        assert_eq!(pages[0].content, "&lt;img src=x onerror=y>");
+        assert_eq!(pages.iter().next().unwrap().content, "&lt;img src=x onerror=y>");
     }
 
     #[test]

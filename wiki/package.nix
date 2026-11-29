@@ -18,6 +18,9 @@ rustPlatform.buildRustPackage {
       ./Cargo.toml
       ./Cargo.lock
       ./src
+      ./tests
+      # types.rs pins the command name this script starts runs under.
+      ./jail-check.sh
     ];
   };
 

@@ -1,5 +1,6 @@
 //! Who is on the other end of the socket, and which run that is.
 
+use crate::run::{Command, Org, RunId};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io;
@@ -10,9 +11,9 @@ use std::path::Path;
 /// command the run's tokens belong to. One file per run, <run>.json, by root.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Registration {
-    pub run: String,
-    pub org: String,
-    pub command: String,
+    pub run: RunId,
+    pub org: Org,
+    pub command: Command,
 }
 
 /// Must equal agentUserPrefix in nix/hosts/tau/wiki.nix, whose assertion
@@ -20,42 +21,25 @@ pub struct Registration {
 #[cfg_attr(not(test), allow(dead_code))] // read by the nix assertion, not by code
 pub const AGENT_USER_PREFIX: &str = "wiki-run-";
 
-/// The values a run may be registered under: one per employer, plus personal.
-pub const ORGS: &[&str] = &["personal", "eversports"];
-
-/// Run ids are [0-9a-z]{1,22}, so a unit instance name needs no escaping and
-/// no path or unit name built from one can be anything else. 22 keeps the
-/// agent unit's per-run user, AGENT_USER_PREFIX plus the id, within the
-/// 31 characters systemd accepts as a user name.
-pub fn valid_run_id(s: &str) -> bool {
-    !s.is_empty() && s.len() <= 22 && s.bytes().all(|b| b.is_ascii_digit() || b.is_ascii_lowercase())
-}
-
-/// Commands are [a-z][a-z-]{0,31}.
-pub fn valid_command(s: &str) -> bool {
-    let b = s.as_bytes();
-    !b.is_empty() && b.len() <= 32 && b[0].is_ascii_lowercase() && b.iter().all(|c| c.is_ascii_lowercase() || *c == b'-')
-}
 
 /// The cgroup systemd gives an instance of the wiki-agent@.service template.
 const AGENT_PREFIX: &str = r"/system.slice/system-wiki\x2dagent.slice/wiki-agent@";
 const AGENT_SUFFIX: &str = ".service";
 
 /// The run id of an agent unit's cgroup path, or None for anything else.
-pub fn run_from_cgroup(cg: &str) -> Option<&str> {
+pub fn run_from_cgroup(cg: &str) -> Option<RunId> {
     let run = cg.strip_prefix(AGENT_PREFIX)?.strip_suffix(AGENT_SUFFIX)?;
-    valid_run_id(run).then_some(run)
+    RunId::try_from(run).ok()
 }
 
 /// Reads and validates the registration for a run id.
-pub fn lookup_run(dir: &Path, run: &str) -> Result<Registration, String> {
-    if !valid_run_id(run) {
-        return Err(format!("bad run id {run:?}"));
-    }
+pub fn lookup_run(dir: &Path, run: &RunId) -> Result<Registration, String> {
     let b = fs::read(dir.join(format!("{run}.json"))).map_err(|e| e.to_string())?;
-    let rr: Registration = serde_json::from_slice(&b).map_err(|e| e.to_string())?;
-    if rr.run != run || !ORGS.contains(&rr.org.as_str()) || !valid_command(&rr.command) {
-        return Err(format!("registration for {run} is malformed"));
+    let rr: Registration = serde_json::from_slice(&b).map_err(|e| format!("registration for {run} is malformed: {e}"))?;
+    // Org and command are checked by their types; the file must also be
+    // about the run whose cgroup asked, or another run's org gets charged.
+    if rr.run != *run {
+        return Err(format!("registration for {run} names run {}", rr.run));
     }
     Ok(rr)
 }
@@ -126,6 +110,7 @@ pub fn read_cgroup(path: &str) -> io::Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::run::valid_run_id;
     use std::os::fd::AsRawFd;
     use std::os::unix::net::{UnixListener, UnixStream};
 
@@ -142,7 +127,7 @@ mod tests {
             ("/system.slice/wiki-agent.service", None),
         ];
         for (cg, want) in cases {
-            assert_eq!(run_from_cgroup(cg), want, "{cg}");
+            assert_eq!(run_from_cgroup(cg).as_ref().map(RunId::as_str), want, "{cg}");
         }
     }
 
@@ -186,6 +171,23 @@ mod tests {
     fn agent_user_names_fit_systemd() {
         assert_eq!(AGENT_USER_PREFIX, "wiki-run-");
         assert!(AGENT_USER_PREFIX.len() + 22 <= 31);
-        assert!(valid_command("ingest") && valid_command("re-ingest") && !valid_command("Ingest") && !valid_command("-x") && !valid_command("in gest"));
+        assert!(valid_run_id(&"a".repeat(22)) && !valid_run_id(&"a".repeat(23)));
+    }
+
+    #[test]
+    fn lookup_run_binds_the_file_to_the_run() {
+        let dir = crate::testutil::TempDir::new();
+        let d = dir.path();
+        fs::write(d.join("r1.json"), r#"{"run":"r1","org":"eversports","command":"ingest"}"#).unwrap();
+        let id = |s: &str| RunId::try_from(s).unwrap();
+        let rr = lookup_run(&d, &id("r1")).unwrap();
+        assert_eq!((rr.run.as_str(), rr.org, rr.command), ("r1", Org::Eversports, Command::Ingest));
+        // A file under r2's name that describes r1 must not charge r1's org to r2.
+        fs::write(d.join("r2.json"), r#"{"run":"r1","org":"eversports","command":"ingest"}"#).unwrap();
+        assert!(lookup_run(&d, &id("r2")).unwrap_err().contains("names run r1"));
+        for (name, body) in [("r3", r#"{"run":"r3","org":"acme","command":"ingest"}"#), ("r4", r#"{"run":"r4","org":"personal","command":"jail-chek"}"#), ("r5", r#"{"run":"R5","org":"personal","command":"ingest"}"#)] {
+            fs::write(d.join(format!("{name}.json")), body).unwrap();
+            assert!(lookup_run(&d, &id(name)).unwrap_err().contains("malformed"), "{name}");
+        }
     }
 }
