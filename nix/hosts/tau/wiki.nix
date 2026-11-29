@@ -8,10 +8,10 @@
 # One-time setup, as root: put the long-lived seat token (`claude setup-token`)
 # in a systemd credential, outside home, the Nix store and backups:
 #   systemd-creds encrypt --name=seat-token - /etc/credstore.encrypted/wiki-seat-token
-{ claudeForWiki }:
+{ claudeForWiki, crane }:
 { config, lib, pkgs, ... }:
 let
-  wiki = pkgs.callPackage ../../../wiki/package.nix { };
+  wiki = pkgs.callPackage ../../../wiki/package.nix { craneLib = crane.mkLib pkgs; };
   # AGENT_USER_PREFIX in wiki/src/peer.rs, which caps run ids so the name fits.
   agentUserPrefix = "wiki-run-";
   # Anthropic's published API range. The proxy dials 160.79.104.10 directly
