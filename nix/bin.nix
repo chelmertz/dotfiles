@@ -31,7 +31,6 @@ let
     '';
 
   py = pyBin pkgs.python3;
-  pyOrg = pyBin (pkgs.python3.withPackages (ps: [ ps.orgparse ]));
 in
 {
   home.file = {
@@ -549,11 +548,6 @@ in
 
     ".local/bin/worked.sh" = {
       source = ../bin/worked.sh;
-      executable = true;
-    };
-
-    ".local/bin/work_item_in_focus" = {
-      source = pyOrg ../bin/work_item_in_focus;
       executable = true;
     };
 

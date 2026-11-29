@@ -891,11 +891,6 @@ in
     desc = "Move to colors/patterns"
 
     [[mgr.prepend_keymap]]
-    on = [",", "o"]
-    run = "shell -- mv %s ~/sync/orgzly/"
-    desc = "Move to orgzly"
-
-    [[mgr.prepend_keymap]]
     on = [",", "w"]
     run = "shell -- mv %s ~/sync/wallpapers/"
     desc = "Move to wallpapers"
