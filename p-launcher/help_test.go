@@ -25,7 +25,7 @@ func TestHelpListsEveryVerb(t *testing.T) {
 	printHelp(&b)
 	out := b.String()
 	for _, verb := range []string{"list", "open", "create", "describe", "adopt", "archive",
-		"link", "links", "wiki-auto", "menu", "hook", "session-brief", "desktop", "tend", "kv",
+		"link", "links", "wiki-auto", "rename", "menu", "hook", "session-brief", "desktop", "tend", "kv",
 		"backup", "brief", "report", "help"} {
 		if !strings.Contains(out, "\n  "+verb) && !strings.Contains(out, "\n  "+verb+" ") {
 			t.Errorf("help does not list %q:\n%s", verb, out)
