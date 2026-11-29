@@ -25,6 +25,7 @@ pub const ALLOWED_BETAS: &[(&str, &str)] = &[
     ("mid-conversation-system-clear-at-2026-08-21", "turn-scoped system messages; seen with --tools \"\""),
     ("thinking-binding-controls-2026-08-01", "preserved-thinking checks; seen with --tools \"\""),
     ("cache-diagnosis-2026-04-07", "cache diagnostics in the response; seen with --tools \"\""),
+    ("token-counting-2024-11-01", "the count_tokens endpoint (free, nothing generated); seen in ingest runs"),
 ];
 
 /// Added by the proxy itself: the seat token is an OAuth token.
@@ -408,7 +409,7 @@ pub(crate) mod tests {
     fn allowlists_are_pinned() {
         let betas: Vec<&str> = ALLOWED_BETAS.iter().map(|(k, _)| *k).collect();
         let pins: [(&str, Vec<&str>, &str); 10] = [
-            ("betas", betas, "cache-diagnosis-2026-04-07 claude-code-20250219 context-management-2025-06-27 effort-2025-11-24 interleaved-thinking-2025-05-14 mid-conversation-system-clear-at-2026-08-21 mid-conversation-tool-changes-2026-07-01 per-turn-control-2026-07-01 prompt-caching-scope-2026-01-05 thinking-binding-controls-2026-08-01 thinking-token-count-2026-05-13"),
+            ("betas", betas, "cache-diagnosis-2026-04-07 claude-code-20250219 context-management-2025-06-27 effort-2025-11-24 interleaved-thinking-2025-05-14 mid-conversation-system-clear-at-2026-08-21 mid-conversation-tool-changes-2026-07-01 per-turn-control-2026-07-01 prompt-caching-scope-2026-01-05 thinking-binding-controls-2026-08-01 thinking-token-count-2026-05-13 token-counting-2024-11-01"),
             ("headers", ALLOWED_HEADERS.to_vec(), "accept anthropic-beta anthropic-dangerous-direct-browser-access anthropic-version content-type user-agent x-app x-claude-code-session-id x-stainless-arch x-stainless-lang x-stainless-os x-stainless-package-version x-stainless-retry-count x-stainless-runtime x-stainless-runtime-version x-stainless-timeout"),
             ("dropped headers", DROPPED_HEADERS.to_vec(), "accept-encoding authorization connection content-length host transfer-encoding x-api-key"),
             ("top keys", ALLOWED_TOP_KEYS.to_vec(), "context_management max_tokens messages metadata model output_config stream system thinking tool_choice tools"),
