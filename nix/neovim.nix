@@ -110,6 +110,10 @@
             vim.keymap.set("n", "<leader>p", '"zp')
             vim.keymap.set("v", "<leader>p", '"zp')
 
+            -- toggle comments via nvim's built-in gc/gcc (remap needed to reach them)
+            vim.keymap.set("x", "<leader>c", "gc", { remap = true, desc = "toggle comment" })
+            vim.keymap.set("n", "<leader>c", "gcc", { remap = true, desc = "toggle comment (line)" })
+
             -- j/k move by visual line when no count
             vim.keymap.set("n", "k", function()
               return vim.v.count == 0 and "gk" or "k"
