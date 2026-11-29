@@ -86,6 +86,14 @@ pub fn strip_code(c: &str) -> String {
     out
 }
 
+/// Whether a line is a real footnote definition: `[^label]:` with a
+/// non-empty label of no spaces. Its text is prose, not a link target.
+fn footnote_def(line: &str) -> bool {
+    let Some(rest) = line.trim_start().strip_prefix("[^") else { return false };
+    let Some((label, _)) = rest.split_once("]:") else { return false };
+    !label.is_empty() && !label.contains(|c: char| c.is_whitespace() || c == ']')
+}
+
 /// Obsidian wikilink targets: `[[name]]`, `[[name|alias]]`, `[[name#heading]]`.
 pub fn wikilinks(c: &str) -> Vec<String> {
     let mut out = Vec::new();
@@ -168,7 +176,7 @@ pub fn lint(pages: &BTreeMap<String, String>) -> Findings {
     let mut f = Findings::default();
     let mut inbound: BTreeSet<String> = BTreeSet::new();
     for (page, text) in pages {
-        let prose = strip_code(text);
+        let prose: String = strip_code(text).split_inclusive('\n').filter(|l| !footnote_def(l)).collect();
         let mut hit = |target: Option<String>, written: String, f: &mut Findings| match target {
             Some(p) if pages.contains_key(&p) => {
                 if p != *page {
@@ -256,6 +264,14 @@ mod tests {
         assert_eq!(resolve("x.md", "<my note.md>").as_deref(), Some("my note.md"));
         assert_eq!(resolve("x.md", "../../etc.md"), None);
         assert_eq!(wikilinks("see [[restic-backup]] and [[tools/capped|capped]] or [[firefox#tabs]]"), ["restic-backup", "tools/capped", "firefox"]);
+    }
+
+    #[test]
+    fn only_real_footnotes_are_skipped() {
+        assert!(footnote_def("[^1]: See the PR") && footnote_def("[^note-a]: text"));
+        assert!(!footnote_def("[^]: ../x.md") && !footnote_def("[^ x]: y") && !footnote_def("[a]: b.md"));
+        let f = lint(&map(&[("a.md", "(source: s)\n[^]: gone.md\nsee [x][^]")]));
+        assert_eq!(f.broken, [("a.md".to_string(), "gone.md".to_string())]);
     }
 
     #[test]

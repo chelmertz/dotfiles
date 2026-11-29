@@ -157,17 +157,15 @@ pub fn lint_content(c: &str) -> Result<(), String> {
 }
 
 /// Every Markdown link target in `c`, as written: inline `](target)` and
-/// reference definitions `[label]: target` (footnotes `[^n]: text` are not
-/// links). Shared by the write-time check and `wiki lint`, so the two never
-/// disagree on what a link is. Code is scanned too: the write-time check is
-/// stricter that way, and lint strips code first.
+/// reference definitions `[label]: target`. Shared by the write-time check
+/// and `wiki lint`, so the two never disagree on what a link is. Footnote
+/// definitions and code are scanned too: stricter for the write-time check;
+/// lint removes real footnotes and code first (`[^]:` is not a footnote but
+/// a reference link, so no "starts with [^" rule may skip lines here).
 pub fn link_targets(c: &str) -> Result<Vec<String>, String> {
     let mut out = Vec::new();
     for line in c.lines() {
         let t = line.trim_start();
-        if t.starts_with("[^") {
-            continue;
-        }
         if let Some(after) = t.strip_prefix('[').and_then(|r| r.split_once("]:")).map(|(_, t)| t) {
             out.push(after.split_whitespace().next().unwrap_or("").to_string());
         }
@@ -990,6 +988,9 @@ mod tests {
             "[up](../../raw/eversports/x.md)",
             "[abs](/etc/passwd)",
             "[ref]: javascript:alert(1)",
+            "[^]: ../x.md\n\nsee [a][^]",
+            "[^]: obsidian://advanced-uri?commandid=x",
+            "[^ x]: ../../eversports/secret.md",
             "![s](https://x/p?d=secret)",
             "zero\u{200B}width",
             "bidi \u{202E}gnp.exe",
