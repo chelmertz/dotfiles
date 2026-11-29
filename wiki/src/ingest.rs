@@ -60,8 +60,10 @@ Write result.json in the current directory and nothing else. Its shape is exactl
 {\"pages\": [{\"path\": \"<relative/path.md>\", \"content\": \"<markdown>\"}]}
 
 Rules for pages:
-- A page states facts: what is true, since when, and why, each citing its source by the name given in the file list below (never by its in/ path).
-- Leave out what only mattered to the session that wrote it (who was working where that day, what was paused); keep what stays true. Links go to https URLs or to other pages by relative path.
+- A page states facts: what is true, since when, and why, each followed by \"(source: <name>)\" with the name given in the file list below (never its in/ path).
+- Link related pages to each other by relative path, e.g. [restic](restic-backup.md), so no page stands alone.
+- Leave out what only mattered to the session that wrote it (who was working where that day, what was paused); keep what stays true.
+- Links go to https URLs or to other pages by relative path.
 - Plain Markdown. No images, no HTML, no dataviewjs. Commands and log lines may be quoted in code where they are the fact.
 - One page per topic (a tool, a system, a practice), named after the topic, never after a source file or project. Facts about the same topic go on the same page.
 - Paths are lowercase words joined by '-', directories allowed, ending in .md, at most 4 levels.
@@ -146,27 +148,38 @@ pub fn lint_content(c: &str) -> Result<(), String> {
     if let Some(h) = c.chars().find(|&ch| hidden_char(ch)) {
         return Err(format!("hidden or control character {h:?}"));
     }
-    for line in c.lines() {
-        // Reference-style link definitions: [label]: target
-        if let Some(after) = line.trim_start().strip_prefix('[').and_then(|r| r.split_once("]:")).map(|(_, t)| t) {
-            let dest = after.split_whitespace().next().unwrap_or("");
-            if !allowed_link(dest) {
-                return Err(format!("link target {dest:?}"));
-            }
+    for dest in link_targets(c)? {
+        if !allowed_link(&dest) {
+            return Err(format!("link target {dest:?}"));
         }
     }
-    // Inline links: ](target)
+    Ok(())
+}
+
+/// Every Markdown link target in `c`, as written: inline `](target)` and
+/// reference definitions `[label]: target` (footnotes `[^n]: text` are not
+/// links). Shared by the write-time check and `wiki lint`, so the two never
+/// disagree on what a link is. Code is scanned too: the write-time check is
+/// stricter that way, and lint strips code first.
+pub fn link_targets(c: &str) -> Result<Vec<String>, String> {
+    let mut out = Vec::new();
+    for line in c.lines() {
+        let t = line.trim_start();
+        if t.starts_with("[^") {
+            continue;
+        }
+        if let Some(after) = t.strip_prefix('[').and_then(|r| r.split_once("]:")).map(|(_, t)| t) {
+            out.push(after.split_whitespace().next().unwrap_or("").to_string());
+        }
+    }
     let mut rest = c;
     while let Some(i) = rest.find("](") {
         let after = &rest[i + 2..];
         let end = after.find(')').ok_or("unclosed link")?;
-        let dest = after[..end].split_whitespace().next().unwrap_or("");
-        if !allowed_link(dest) {
-            return Err(format!("link target {dest:?}"));
-        }
+        out.push(after[..end].split_whitespace().next().unwrap_or("").to_string());
         rest = &after[end..];
     }
-    Ok(())
+    Ok(out)
 }
 
 /// Writes every '<' outside code as "&lt;", so no tag, autolink or template
@@ -323,7 +336,7 @@ fn read_regular(p: &Path) -> Result<Option<Vec<u8>>, String> {
 
 /// The org's pages to stage. Files whose names the wiki would never write
 /// (a hand-made "Untitled.md") are skipped with a warning; errors are errors.
-fn read_pages(org_dir: &Path) -> Result<BTreeMap<String, String>, String> {
+pub fn read_pages(org_dir: &Path) -> Result<BTreeMap<String, String>, String> {
     let mut out = BTreeMap::new();
     match fs::symlink_metadata(org_dir) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(out),

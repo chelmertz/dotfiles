@@ -2,10 +2,9 @@
 //! what a session reads is page text, verbatim, with the page it came from.
 
 use std::collections::HashMap;
-use std::fs;
 use std::path::Path;
 
-use crate::ingest::org_of;
+use crate::ingest::{org_of, read_pages};
 
 /// One section of a page: a heading and the lines under it, up to the next
 /// heading of any level.
@@ -68,35 +67,13 @@ pub fn orgs_for(p_root: &Path, cwd: &Path) -> Vec<&'static str> {
 pub fn load(wiki: &Path, orgs: &[&str]) -> Result<Vec<Section>, String> {
     let mut out = Vec::new();
     for org in orgs {
-        let root = wiki.join("pages").join(org);
-        let mut files = Vec::new();
-        walk(&root, &mut files).map_err(|e| format!("{}: {e}", root.display()))?;
-        files.sort();
-        for f in files {
-            let rel = f.strip_prefix(wiki.join("pages")).unwrap().to_string_lossy().to_string();
-            let text = fs::read_to_string(&f).map_err(|e| format!("{}: {e}", f.display()))?;
-            out.extend(sections(&rel, &text));
+        // ingest's reader: the same pages, names and no-link rule as the writer.
+        for (rel, text) in read_pages(&wiki.join("pages").join(org))? {
+            let rel = rel.strip_prefix("pages/").unwrap_or(&rel);
+            out.extend(sections(&format!("{org}/{rel}"), &text));
         }
     }
     Ok(out)
-}
-
-fn walk(dir: &Path, out: &mut Vec<std::path::PathBuf>) -> std::io::Result<()> {
-    let rd = match fs::read_dir(dir) {
-        Ok(rd) => rd,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        Err(e) => return Err(e),
-    };
-    for e in rd {
-        let e = e?;
-        let t = e.file_type()?; // never follows a link
-        if t.is_dir() {
-            walk(&e.path(), out)?;
-        } else if t.is_file() && e.path().extension().is_some_and(|x| x == "md") {
-            out.push(e.path());
-        }
-    }
-    Ok(())
 }
 
 /// BM25 over sections; the heading and page name count as section text.
@@ -166,6 +143,7 @@ pub fn render(hits: &[Hit], orgs: &[&str]) -> String {
 mod tests {
     use super::*;
     use crate::testutil::TempDir;
+    use std::fs;
 
     fn page(wiki: &Path, rel: &str, text: &str) {
         let p = wiki.join("pages").join(rel);

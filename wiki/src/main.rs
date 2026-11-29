@@ -7,6 +7,7 @@
 mod accounting;
 mod ingest;
 mod jailcheck;
+mod lint;
 mod peer;
 mod policy;
 mod proxy;
@@ -40,7 +41,8 @@ fn main() {
         Some("ingest") => run_ingest(&args[1..]),
         Some("query") => run_query(&args[1..]),
         Some("usage") => run_usage(&args[1..]),
-        _ => Err("usage: wiki proxy|starter|start|jail-check|ingest|query|usage [--flag value ...]".into()),
+        Some("lint") => run_lint(&args[1..]),
+        _ => Err("usage: wiki proxy|starter|start|jail-check|ingest|query|usage|lint [--flag value ...]".into()),
     };
     if let Err(e) = res {
         eprintln!("wiki: {e}");
@@ -257,6 +259,29 @@ fn wiki_dir(f: &HashMap<String, String>) -> Result<PathBuf, String> {
         Some(w) => Ok(PathBuf::from(w)),
         None => Ok(PathBuf::from(std::env::var("HOME").map_err(|_| "no HOME")?).join("sync/wiki")),
     }
+}
+
+/// Health check of the pages a session here may read (its project's org plus
+/// personal, as for query); exits non-zero when anything is found.
+/// `wiki lint [--wiki DIR] [--p-root DIR]`. Reports only; nothing is rewritten.
+fn run_lint(args: &[String]) -> Result<(), String> {
+    let f = flags(args, &["wiki", "p-root"])?;
+    let wiki = wiki_dir(&f)?;
+    let home = std::env::var("HOME").map_err(|_| "no HOME")?;
+    let p_root = PathBuf::from(f.get("p-root").cloned().unwrap_or(format!("{home}/p")));
+    let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
+    let mut found = 0;
+    for org in query::orgs_for(&p_root, &cwd) {
+        let r = lint::lint_org(&wiki.join("pages").join(org));
+        if !r.is_empty() {
+            found += 1;
+        }
+        print!("{}", lint::render(org, &r));
+    }
+    if found > 0 {
+        return Err(format!("findings in {found} org(s)"));
+    }
+    Ok(())
 }
 
 /// Tokens per org, command and week from meta/usage/*.jsonl:
