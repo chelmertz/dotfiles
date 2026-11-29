@@ -15,6 +15,7 @@ mod starter;
 mod stream;
 #[cfg(test)]
 mod testutil;
+mod usage;
 
 use std::collections::HashMap;
 use std::os::fd::FromRawFd;
@@ -38,7 +39,8 @@ fn main() {
         Some("jail-check") => run_jail_check(&args[1..]),
         Some("ingest") => run_ingest(&args[1..]),
         Some("query") => run_query(&args[1..]),
-        _ => Err("usage: wiki proxy|starter|start|jail-check|ingest|query [--flag value ...]".into()),
+        Some("usage") => run_usage(&args[1..]),
+        _ => Err("usage: wiki proxy|starter|start|jail-check|ingest|query|usage [--flag value ...]".into()),
     };
     if let Err(e) = res {
         eprintln!("wiki: {e}");
@@ -249,6 +251,25 @@ fn collect_files(root: &Path, dir: &Path, out: &mut std::collections::BTreeMap<S
     Ok(())
 }
 
+/// --wiki, or ~/sync/wiki: the one place every command finds the wiki.
+fn wiki_dir(f: &HashMap<String, String>) -> Result<PathBuf, String> {
+    match f.get("wiki") {
+        Some(w) => Ok(PathBuf::from(w)),
+        None => Ok(PathBuf::from(std::env::var("HOME").map_err(|_| "no HOME")?).join("sync/wiki")),
+    }
+}
+
+/// Tokens per org, command and week from meta/usage/*.jsonl:
+/// `wiki usage [--wiki DIR] [--since YYYY-MM-DD]`.
+fn run_usage(args: &[String]) -> Result<(), String> {
+    let f = flags(args, &["wiki", "since"])?;
+    let wiki = wiki_dir(&f)?;
+    let since = f.get("since").map(|s| usage::parse_date(s)).transpose()?;
+    let (rows, bad) = usage::load(&wiki.join("meta").join("usage"))?;
+    print!("{}", usage::render(&usage::report(&rows, since), bad));
+    Ok(())
+}
+
 /// Searches the pages a session in the current directory may read:
 /// `wiki query [--wiki DIR] [--p-root DIR] [--limit N] words...`.
 fn run_query(args: &[String]) -> Result<(), String> {
@@ -264,7 +285,7 @@ fn run_query(args: &[String]) -> Result<(), String> {
         return Err("usage: wiki query [--limit N] <words...>".into());
     }
     let home = std::env::var("HOME").map_err(|_| "no HOME")?;
-    let wiki = PathBuf::from(f.get("wiki").cloned().unwrap_or(format!("{home}/sync/wiki")));
+    let wiki = wiki_dir(&f)?;
     let p_root = PathBuf::from(f.get("p-root").cloned().unwrap_or(format!("{home}/p")));
     let limit: usize = f.get("limit").map(|v| v.parse().map_err(|_| format!("--limit {v:?}"))).transpose()?.unwrap_or(5);
     let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
@@ -279,7 +300,7 @@ fn run_ingest(args: &[String]) -> Result<(), String> {
     let f = flags(args, &["org", "source", "wiki", "state", "usage", "socket", "p-root"])?;
     let home = std::env::var("HOME").map_err(|_| "no HOME")?;
     let get = |k: &str, d: String| f.get(k).cloned().unwrap_or(d);
-    let wiki = PathBuf::from(get("wiki", format!("{home}/sync/wiki")));
+    let wiki = wiki_dir(&f)?;
     let state = PathBuf::from(get("state", format!("{home}/.local/state/wiki")));
     let ing = ingest::Ingest {
         git: ingest::Git { git_dir: state.join("git"), work_tree: wiki.clone() },
