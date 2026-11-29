@@ -517,10 +517,13 @@ def resume_command(hit: dict) -> tuple[str | None, str]:
     """The resume command, or None and why not. Every value in it came from a
     file a sandboxed session can write, so each is checked before use."""
     sid, cwd, path = hit["id"], hit["cwd"], Path(hit["path"])
-    if not UUID_RE.match(sid) or path.stem != sid:
+    if not UUID_RE.fullmatch(sid) or path.stem != sid:
         return None, "session id is not a UUID matching its file"
     if not cwd.startswith("/"):
         return None, "no absolute working directory"
+    if clean(cwd) != cwd:
+        # Printing would change it, so the command shown would not be the one checked.
+        return None, "working directory holds control characters or odd whitespace"
     if path.parent.name != project_dir_name(cwd):
         return None, "working directory does not match the transcript's folder"
     try:

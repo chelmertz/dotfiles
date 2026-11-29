@@ -206,6 +206,7 @@ class ResumeTest(Fixture):
             self.hit(cwd="relative/dir"),
             self.hit(cwd="/tmp/$(touch pwned)"),
             self.hit(cwd=str(self.root / "gone")),
+            self.hit(sid=SID + "\n"),
         ]
         for h in cases:
             cmd, why = diary.resume_command(h)
@@ -217,6 +218,15 @@ class ResumeTest(Fixture):
         cmd, why = diary.resume_command(self.hit(cwd=str(self.root)))
         self.assertIsNone(cmd)
         self.assertIn("does not match", why)
+
+    def test_cwd_that_printing_would_change_gets_no_command(self):
+        odd = self.root / "a\nb"
+        odd.mkdir()
+        proj = self.projects / diary.project_dir_name(str(odd))
+        proj.mkdir()
+        cmd, why = diary.resume_command(self.hit(cwd=str(odd), path=proj / f"{SID}.jsonl"))
+        self.assertIsNone(cmd)
+        self.assertIn("control characters", why)
 
     def test_missing_dir_says_so(self):
         gone = self.root / "gone"
