@@ -296,7 +296,8 @@ fn run_usage(args: &[String]) -> Result<(), String> {
 }
 
 /// Searches the pages a session in the current directory may read:
-/// `wiki query [--wiki DIR] [--p-root DIR] [--limit N] words...`.
+/// `wiki query [--wiki DIR] [--p-root DIR] [--vault DIR] [--limit N] words...`.
+/// Sessions in eversports projects also get vault notes, as a separate group.
 fn run_query(args: &[String]) -> Result<(), String> {
     // Leading --flag value pairs, then the words.
     let mut split = 0;
@@ -304,10 +305,10 @@ fn run_query(args: &[String]) -> Result<(), String> {
         split += 2;
     }
     let split = split.min(args.len());
-    let f = flags(&args[..split], &["wiki", "p-root", "limit"])?;
+    let f = flags(&args[..split], &["wiki", "p-root", "limit", "vault"])?;
     let words = args[split..].join(" ");
     if words.trim().is_empty() {
-        return Err("usage: wiki query [--limit N] <words...>".into());
+        return Err("usage: wiki query [--wiki DIR] [--vault DIR] [--p-root DIR] [--limit N] <words...>".into());
     }
     let home = std::env::var("HOME").map_err(|_| "no HOME")?;
     let wiki = wiki_dir(&f)?;
@@ -315,8 +316,12 @@ fn run_query(args: &[String]) -> Result<(), String> {
     let limit: usize = f.get("limit").map(|v| v.parse().map_err(|_| format!("--limit {v:?}"))).transpose()?.unwrap_or(5);
     let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
     let orgs = query::orgs_for(&p_root, &cwd);
-    let secs = query::load(&wiki, &orgs)?;
-    print!("{}", query::render(&query::search(&secs, &words, limit), &orgs));
+    let vault = PathBuf::from(f.get("vault").cloned().unwrap_or(format!("{home}/sync/notes")));
+    let (out, skipped) = query::answer(&wiki, &vault, &orgs, &words, limit)?;
+    print!("{out}");
+    for s in &skipped {
+        eprintln!("wiki: vault source left out: {s}");
+    }
     Ok(())
 }
 
