@@ -70,16 +70,19 @@ impl Body for ChannelBody {
 }
 
 impl<C: Connect + Clone + Send + Sync + 'static> Proxy<C> {
-    fn deny(&self, rr: Option<&Registration>, r: Refusal) -> Response<RespBody> {
+    async fn deny(&self, rr: Option<&Registration>, r: Refusal) -> Response<RespBody> {
         let run = rr.map_or("-", |rr| rr.run.as_str());
         if let Some(rr) = rr {
-            // fsyncs, so off the async thread; the refusal answer does not wait.
+            // fsyncs, so off the async thread. Recorded before the answer: the
+            // agent exits on the 403, and whoever reads the run's record next
+            // (the wrapper, `wiki worker`) must find the refusal in it.
             let (acc, rr, reason) = (self.accounts.clone(), rr.clone(), r.reason);
-            tokio::task::spawn_blocking(move || {
+            let _ = tokio::task::spawn_blocking(move || {
                 if let Err(e) = acc.refused(&rr, reason) {
                     eprintln!("run={} recording refusal: {e}", rr.run);
                 }
-            });
+            })
+            .await;
         }
         eprintln!("refused run={run} reason={} detail={}", r.reason, r.detail);
         let body = serde_json::json!({"type": "error", "error": {"type": "permission_error", "message": format!("wiki-proxy refused: {}", r.reason)}});
@@ -103,43 +106,43 @@ impl<C: Connect + Clone + Send + Sync + 'static> Proxy<C> {
 
     pub async fn handle(self: Arc<Self>, peer: Result<String, String>, req: Request<Incoming>) -> Response<RespBody> {
         let cg = match peer {
-            Err(e) => return self.deny(None, refuse("peer", e)),
+            Err(e) => return self.deny(None, refuse("peer", e)).await,
             Ok(cg) => cg,
         };
         let Some(run) = run_from_cgroup(&cg) else {
-            return self.deny(None, refuse("peer", format!("cgroup {cg:?} is not an agent unit")));
+            return self.deny(None, refuse("peer", format!("cgroup {cg:?} is not an agent unit"))).await;
         };
         let rr = match lookup_run(&self.registry, &run) {
             Ok(rr) => rr,
-            Err(e) => return self.deny(None, refuse("unregistered", format!("run {run}: {e}"))),
+            Err(e) => return self.deny(None, refuse("unregistered", format!("run {run}: {e}"))).await,
         };
         let (parts, body) = req.into_parts();
         let betas = match check_request(&parts.method, &parts.uri, &parts.headers) {
             Ok(b) => b,
-            Err(r) => return self.deny(Some(&rr), r),
+            Err(r) => return self.deny(Some(&rr), r).await,
         };
         let collected = match Limited::new(body, MAX_BODY).collect().await {
             Ok(c) => c,
-            Err(_) => return self.deny(Some(&rr), refuse("body", format!("unreadable or over {MAX_BODY} bytes"))),
+            Err(_) => return self.deny(Some(&rr), refuse("body", format!("unreadable or over {MAX_BODY} bytes"))).await,
         };
         // Trailers arrive after the body and would skip the header allowlist.
         if collected.trailers().is_some() {
-            return self.deny(Some(&rr), refuse("trailer", "request trailers"));
+            return self.deny(Some(&rr), refuse("trailer", "request trailers")).await;
         }
         let body = collected.to_bytes();
         let info = match check_body(&body) {
             Ok(i) => i,
-            Err(r) => return self.deny(Some(&rr), r),
+            Err(r) => return self.deny(Some(&rr), r).await,
         };
         // `wiki jail-check` runs only send requests the policy must refuse;
         // should one pass, it still never leaves the machine.
         if rr.command == Command::JailCheck {
-            return self.deny(Some(&rr), refuse("jail-check", "jail-check runs never reach Anthropic"));
+            return self.deny(Some(&rr), refuse("jail-check", "jail-check runs never reach Anthropic")).await;
         }
         let token = match (self.token)() {
             Ok(t) if !t.is_empty() => t,
-            Ok(_) => return self.deny(Some(&rr), refuse("token", "empty")),
-            Err(e) => return self.deny(Some(&rr), refuse("token", e)),
+            Ok(_) => return self.deny(Some(&rr), refuse("token", "empty")).await,
+            Err(e) => return self.deny(Some(&rr), refuse("token", e)).await,
         };
         // count_tokens is free; a message request reserves its worst case: the
         // whole body as input (bytes/2 overestimates tokens for text and JSON)
@@ -149,8 +152,8 @@ impl<C: Connect + Clone + Send + Sync + 'static> Proxy<C> {
             let (acc, rr2, model) = (self.accounts.clone(), rr.clone(), info.model.clone());
             match tokio::task::spawn_blocking(move || acc.reserve(&rr2, &model, n)).await {
                 Ok(Ok(day)) => (n, day),
-                Ok(Err(r)) => return self.deny(Some(&rr), r),
-                Err(e) => return self.deny(Some(&rr), refuse("state", e.to_string())),
+                Ok(Err(r)) => return self.deny(Some(&rr), r).await,
+                Err(e) => return self.deny(Some(&rr), refuse("state", e.to_string())).await,
             }
         } else {
             (0, String::new())
@@ -176,7 +179,7 @@ impl<C: Connect + Clone + Send + Sync + 'static> Proxy<C> {
         betas.push(OAUTH_BETA.to_string());
         let auth = match HeaderValue::from_str(&format!("Bearer {token}")) {
             Ok(v) => v,
-            Err(_) => return self.deny(Some(&rr), refuse("token", "not a header value")),
+            Err(_) => return self.deny(Some(&rr), refuse("token", "not a header value")).await,
         };
         let out = out.header("anthropic-beta", betas.join(",")).header(AUTHORIZATION, auth).body(Full::new(body)).unwrap();
 
@@ -455,7 +458,7 @@ mod tests {
                 .unwrap_or_else(|| Usage::new(&Registration { run: run.try_into().unwrap(), org: crate::run::Org::Personal, command: Command::Ingest }))
         }
 
-        /// Settlement and refusal counts are written after the response; poll
+        /// Settlement is written after the response; poll
         /// rather than guess how long that takes.
         async fn usage_when(&self, run: &str, ok: impl Fn(&Usage) -> bool) -> Usage {
             for _ in 0..250 {
@@ -652,7 +655,9 @@ mod tests {
             let (st, _) = r.post_raw(path, body, &hdr).await;
             assert_eq!(st, REFUSAL_STATUS, "{reason}");
             assert_eq!(r.fake.hits(), 0, "{reason}");
-            assert_eq!(r.usage_when("run1", |u| !u.refusals.is_empty()).await.refusals.get(reason), Some(&1), "{reason}");
+            // In the record as soon as the 403 is back: the wrapper and the
+            // worker read it once, right after the agent exits.
+            assert_eq!(r.usage("run1").refusals.get(reason), Some(&1), "{reason}");
         }
     }
 

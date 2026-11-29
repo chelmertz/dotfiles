@@ -18,6 +18,7 @@ mod stream;
 #[cfg(test)]
 mod testutil;
 mod usage;
+mod worker;
 
 use std::collections::HashMap;
 use std::os::fd::FromRawFd;
@@ -43,7 +44,8 @@ fn main() {
         Some("query") => run_query(&args[1..]),
         Some("usage") => run_usage(&args[1..]),
         Some("lint") => run_lint(&args[1..]),
-        _ => Err("usage: wiki proxy|starter|start|jail-check|ingest|query|usage|lint [--flag value ...]".into()),
+        Some("worker") => run_worker(&args[1..]),
+        _ => Err("usage: wiki proxy|starter|start|jail-check|ingest|query|usage|lint|worker [--flag value ...]".into()),
     };
     if let Err(e) = res {
         eprintln!("wiki: {e}");
@@ -319,6 +321,31 @@ fn run_query(args: &[String]) -> Result<(), String> {
 /// Ingests one ~/p project folder into one org's pages.
 fn run_ingest(args: &[String]) -> Result<(), String> {
     let f = flags(args, &["org", "source", "wiki", "state", "usage", "socket", "p-root"])?;
+    let ing = ingest_from(&f)?;
+    let source = f.get("source").ok_or("--source is required")?;
+    let org = f.get("org").map(|o| o.parse::<run::Org>()).transpose()?;
+    let sha = ing.project(org, Path::new(source))?;
+    println!("{sha}");
+    Ok(())
+}
+
+/// Ingests the enrolled personal projects whose notes changed, within its own
+/// day cap: `wiki worker [--day-tokens N]`. Exit 1 when something needs a look.
+fn run_worker(args: &[String]) -> Result<(), String> {
+    let f = flags(args, &["wiki", "state", "usage", "socket", "p-root", "day-tokens"])?;
+    let ing = ingest_from(&f)?;
+    let home = std::env::var("HOME").map_err(|_| "no HOME")?;
+    let state = PathBuf::from(f.get("state").cloned().unwrap_or(format!("{home}/.local/state/wiki")));
+    let day_tokens: i64 = f.get("day-tokens").map_or(Ok(300_000), |v| v.parse().map_err(|_| format!("--day-tokens {v:?}")))?;
+    let w = worker::Worker { ing: &ing, log: state.join("worker.jsonl"), day_tokens, now: worker::now_secs };
+    if !w.pass()? {
+        std::process::exit(1);
+    }
+    Ok(())
+}
+
+/// The ingest wrapper with its defaults: ~/sync/wiki, ~/.local/state/wiki, ~/p.
+fn ingest_from(f: &HashMap<String, String>) -> Result<ingest::Ingest<ingest::SocketRunner>, String> {
     let home = std::env::var("HOME").map_err(|_| "no HOME")?;
     let get = |k: &str, d: String| f.get(k).cloned().unwrap_or(d);
     let wiki = wiki_dir(&f)?;
@@ -334,10 +361,6 @@ fn run_ingest(args: &[String]) -> Result<(), String> {
         run_id: ingest::new_run_id,
         scan: ingest::gitleaks_scan,
     };
-    let source = f.get("source").ok_or("--source is required")?;
     std::fs::create_dir_all(&ing.wiki).map_err(|e| e.to_string())?;
-    let org = f.get("org").map(|o| o.parse::<run::Org>()).transpose()?;
-    let sha = ing.project(org, Path::new(source))?;
-    println!("{sha}");
-    Ok(())
+    Ok(ing)
 }

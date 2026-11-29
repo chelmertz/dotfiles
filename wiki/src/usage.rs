@@ -27,6 +27,9 @@ pub struct StoredRow {
     pub usage: Option<StoredUsage>,
     #[serde(default)]
     pub usage_error: Option<String>,
+    /// "worker" for unattended runs; absent (hand) on older rows.
+    #[serde(default)]
+    pub trigger: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -185,7 +188,11 @@ pub fn report(rows: &[StoredRow], since: Option<i64>) -> Report {
             (Some(_), None) => {}
         }
         rep.by_org.entry(r.org.clone()).or_default().add(r);
-        rep.by_command.entry((r.org.clone(), r.command.clone())).or_default().add(r);
+        let cmd = match r.trigger.as_deref() {
+            None | Some("hand") => r.command.clone(),
+            Some(t) => format!("{} ({t})", r.command),
+        };
+        rep.by_command.entry((r.org.clone(), cmd)).or_default().add(r);
         match day {
             Some(d) => rep.by_week.entry((week_start(d), r.org.clone())).or_default().add(r),
             None => rep.undated += 1,
@@ -252,6 +259,7 @@ mod tests {
             outcome: Outcome::from(outcome.to_string()),
             usage: tokens.map(|t| StoredUsage { charged_tokens: t }),
             usage_error: None,
+            trigger: None,
         }
     }
 
@@ -261,9 +269,14 @@ mod tests {
         let real = r#"{"run":"mi2x0k3a9f","command":"ingest","org":"personal","source":"p/restic","start":"1795000000","end":"1795000100","outcome":"ok","pages":2,"usage":{"run":"mi2x0k3a9f","org":"personal","command":"ingest","model":"claude-sonnet-5-5","requests":3,"input_tokens":6,"cache_write_tokens":4187,"cache_read_tokens":7860,"output_tokens":217,"charged_tokens":4410,"unsettled_requests":0}}"#;
         let r: StoredRow = serde_json::from_str(real).unwrap();
         assert_eq!((r.org.as_str(), r.usage.as_ref().unwrap().charged_tokens, r.outcome.is_ok()), ("personal", 4410, true));
-        // The strict writer type reads it too, and writes the same bytes back.
+        // The strict writer type reads it too, as a hand run (it predates the
+        // trigger), and writes the same bytes back plus the trigger.
         let strict: crate::ingest::UsageRow = serde_json::from_str(real).unwrap();
-        assert_eq!(serde_json::to_string(&strict).unwrap(), real);
+        assert_eq!(serde_json::to_string(&strict).unwrap(), real.strip_suffix('}').unwrap().to_string() + r#","trigger":"hand"}"#);
+        // A worker row is counted apart from hand runs.
+        let worker: StoredRow = serde_json::from_str(&real.replace(r#""pages":2"#, r#""pages":2,"trigger":"worker""#)).unwrap();
+        let rep = report(&[worker, serde_json::from_str(real).unwrap()], None);
+        assert_eq!((rep.by_command[&("personal".into(), "ingest (worker)".into())].tokens, rep.by_command[&("personal".into(), "ingest".into())].tokens), (4410, 4410));
         // An org this build does not know still counts, under its own name.
         let retired: StoredRow = serde_json::from_str(&real.replace("personal", "acme")).unwrap();
         let rep = report(&[retired], None);

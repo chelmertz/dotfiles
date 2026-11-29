@@ -6,7 +6,7 @@
 //! is followed, run or trusted as a path outside pages/<org>/.
 
 use crate::accounting::Usage;
-use crate::run::{Command, Org, Outcome, Printable, RunId, hidden_char};
+use crate::run::{Command, Org, Outcome, Printable, RunId, Trigger, hidden_char};
 use crate::starter::{MAX_FILES, MAX_STAGED, StartRequest, StartResponse, valid_staged_path};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -49,6 +49,60 @@ pub struct UsageRow {
     /// another run, org or command. Its tokens are then unknown, not zero.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub usage_error: Option<String>,
+    #[serde(default)]
+    pub trigger: Trigger,
+    /// `input_hash` of what the run was sent; absent on rows from before it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input: Option<String>,
+}
+
+/// How an ingest is run. A hand run generates its own run ids and may
+/// rewrite any number of pages.
+pub struct RunOpts {
+    pub trigger: Trigger,
+    /// One id per attempt (1 to MAX_ATTEMPTS: fewer ids, fewer retries),
+    /// known to the caller before anything is spent.
+    pub ids: Option<Vec<RunId>>,
+    /// Existing pages one result may change; more is a rejected result.
+    pub max_rewrites: Option<usize>,
+}
+
+impl RunOpts {
+    pub fn hand() -> RunOpts {
+        RunOpts { trigger: Trigger::Hand, ids: None, max_rewrites: None }
+    }
+}
+
+/// FNV-1a 64 over the prompt and every sent file, each with its name and
+/// length: says whether two runs were sent the same thing. Not a security
+/// boundary; nothing trusts it beyond "already tried".
+pub fn input_hash(item: &BTreeMap<&str, Vec<u8>>) -> String {
+    let mut h: u64 = 0xcbf29ce484222325;
+    let mut eat = |b: &[u8]| {
+        for x in (b.len() as u64).to_le_bytes().iter().chain(b) {
+            h ^= *x as u64;
+            h = h.wrapping_mul(0x100000001b3);
+        }
+    };
+    eat(PROMPT.as_bytes());
+    for f in ITEM_FILES {
+        if let Some(b) = item.get(f) {
+            eat(f.as_bytes());
+            eat(b);
+        }
+    }
+    format!("{h:016x}")
+}
+
+/// The item files of a project as ingest reads them: no links, no FIFOs.
+pub fn read_item(source: &Path) -> Result<BTreeMap<&'static str, Vec<u8>>, String> {
+    let mut item = BTreeMap::new();
+    for f in RAW_FILES {
+        if let Some(b) = read_regular(&source.join(f))? {
+            item.insert(*f, b);
+        }
+    }
+    Ok(item)
 }
 
 /// Pages that passed every rule in `validate`: the only input of `write_pages`.
@@ -479,7 +533,7 @@ pub struct Ingest<R: Runner> {
 impl<R: Runner> Ingest<R> {
     /// The proxy's record of one run. Neither value when the run never
     /// reached the proxy; an error when a record exists but cannot be taken.
-    fn read_usage(&self, run: &RunId, org: Org) -> (Option<Usage>, Option<String>) {
+    pub(crate) fn read_usage(&self, run: &RunId, org: Org) -> (Option<Usage>, Option<String>) {
         let p = self.usage_dir.join(format!("{run}.json"));
         let b = match fs::read(&p) {
             Ok(b) => b,
@@ -498,7 +552,7 @@ impl<R: Runner> Ingest<R> {
     /// JOURNAL.md is never sent, so a change there alone runs nothing. What
     /// cannot be read proves nothing, so the project runs and the write that
     /// follows reports it.
-    fn unchanged(&self, org: Org, name: &str, item: &BTreeMap<&str, Vec<u8>>) -> bool {
+    pub fn unchanged(&self, org: Org, name: &str, item: &BTreeMap<&str, Vec<u8>>) -> bool {
         let read = |p: &Path| read_regular(p).ok().flatten();
         let raw = self.wiki.join("raw").join(org.as_str()).join("projects").join(name);
         for f in ITEM_FILES {
@@ -524,6 +578,10 @@ impl<R: Runner> Ingest<R> {
     /// lives. Returns the commit, or says the input is unchanged. Nothing is
     /// spent before every check that can fail without the agent has passed.
     pub fn project(&self, org: Option<Org>, source: &Path) -> Result<String, String> {
+        self.project_with(org, source, &RunOpts::hand())
+    }
+
+    pub fn project_with(&self, org: Option<Org>, source: &Path, opts: &RunOpts) -> Result<String, String> {
         let derived = org_of(&self.p_root, source)?;
         if let Some(o) = org {
             if o != derived {
@@ -541,19 +599,16 @@ impl<R: Runner> Ingest<R> {
         let dirty = self.git.run(&["status", "--porcelain", "--untracked-files=all"])?;
         if !dirty.is_empty() {
             return Err(format!(
-                "uncommitted changes in {}; commit them first (meta/usage rows record tokens already spent; anything else may be removed):\n{}",
+                "uncommitted changes in {}; commit them first (meta/usage rows record tokens already spent; anything else may be removed), e.g. git --git-dir {} --work-tree {} add -A && ... commit:\n{}",
+                self.wiki.display(),
+                self.git.git_dir.display(),
                 self.wiki.display(),
                 Printable::new(&dirty)
             ));
         }
 
         // Exactly the bytes that are scanned are the bytes kept and sent.
-        let mut item = BTreeMap::new();
-        for f in RAW_FILES {
-            if let Some(b) = read_regular(&source.join(f))? {
-                item.insert(*f, b);
-            }
-        }
+        let item = read_item(source)?;
         if !ITEM_FILES.iter().any(|f| item.contains_key(f)) {
             return Err(format!("{}: no {} to ingest", source.display(), ITEM_FILES.join(" or ")));
         }
@@ -576,13 +631,20 @@ impl<R: Runner> Ingest<R> {
 
         // Every id is checked before the first run, so no later check can
         // return early and lose the row of a run that spent tokens.
-        let ids = (0..MAX_ATTEMPTS).map(|_| RunId::try_from((self.run_id)())).collect::<Result<Vec<_>, _>>()?;
+        let ids = match &opts.ids {
+            Some(ids) if (1..=MAX_ATTEMPTS).contains(&ids.len()) => ids.clone(),
+            Some(ids) => return Err(format!("{} run ids, need 1 to {MAX_ATTEMPTS}", ids.len())),
+            None => (0..MAX_ATTEMPTS).map(|_| RunId::try_from((self.run_id)())).collect::<Result<Vec<_>, _>>()?,
+        };
+        let input = input_hash(&item);
+        let existing = |p: &CheckedPages| p.iter().filter(|pg| self.wiki.join("pages").join(org.as_str()).join(&pg.path).exists()).count();
 
         // A result the page rules refuse gets one more run, told why. Every
         // attempt may have spent tokens, so each gets its own usage row.
         let mut rows = Vec::new();
         let mut pages: Option<CheckedPages> = None;
         let mut retry_reason: Option<String> = None;
+        let attempts = ids.len();
         for (attempt, run) in ids.into_iter().enumerate() {
             let mut text = prompt(&name, &files);
             if let Some(why) = &retry_reason {
@@ -596,7 +658,10 @@ impl<R: Runner> Ingest<R> {
             let (outcome, got) = match resp {
                 Err(e) => (Outcome::Starter(Printable::new(&e.to_string())), None),
                 Ok(r) if !r.ok => (Outcome::RunFailed(Printable::new(&r.error)), None),
-                Ok(r) => match validate(&r.result) {
+                Ok(r) => match validate(&r.result).and_then(|p| match opts.max_rewrites {
+                    Some(max) if existing(&p) > max => Err(format!("changes {} existing pages; an unattended run may change at most {max}", existing(&p))),
+                    _ => Ok(p),
+                }) {
                     Ok(p) => (Outcome::Ok, Some(p)),
                     Err(e) => {
                         let o = Outcome::Rejected(Printable::new(&e));
@@ -607,10 +672,10 @@ impl<R: Runner> Ingest<R> {
             };
             let (usage, usage_error) = self.read_usage(&run, org);
             let n = got.as_ref().map_or(0, CheckedPages::len);
-            rows.push(UsageRow { run, command: Command::Ingest, org, source: format!("p/{name}"), start, end, outcome, pages: n, usage, usage_error });
+            rows.push(UsageRow { run, command: Command::Ingest, org, source: format!("p/{name}"), start, end, outcome, pages: n, usage, usage_error, trigger: opts.trigger, input: Some(input.clone()) });
             pages = got;
             match rejected {
-                Some(why) if attempt + 1 < MAX_ATTEMPTS => retry_reason = Some(why),
+                Some(why) if attempt + 1 < attempts => retry_reason = Some(why),
                 _ => break,
             }
         }
@@ -642,8 +707,16 @@ impl<R: Runner> Ingest<R> {
             append_line(&self.wiki, &Path::new("meta").join("usage").join(format!("{org}.jsonl")), &serde_json::to_string(row).unwrap())?;
         }
 
-        self.git.run(&["add", "-A", "--", "."])?;
-        self.git.run(&["commit", "-q", "-m", &format!("ingest p/{name} into {org} (run {run}): {outcome}")])?;
+        // Only what this ingest wrote: a file synced in meanwhile is not the run's.
+        let mut add = vec!["add".to_string(), "-A".into(), "--".into()];
+        for p in [format!("pages/{org}"), raw_dir.to_string_lossy().to_string(), format!("meta/usage/{org}.jsonl")] {
+            if self.wiki.join(&p).exists() {
+                add.push(p);
+            }
+        }
+        self.git.run(&add.iter().map(String::as_str).collect::<Vec<_>>())?;
+        let by = if opts.trigger == Trigger::Worker { " (worker)" } else { "" };
+        self.git.run(&["commit", "-q", "-m", &format!("ingest p/{name} into {org}{by} (run {run}): {outcome}")])?;
         let sha = self.git.run(&["rev-parse", "HEAD"])?;
         if !outcome.is_ok() {
             return Err(format!("{outcome} (run recorded in {sha})"));

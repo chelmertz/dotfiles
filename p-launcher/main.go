@@ -35,7 +35,7 @@ func (e *hintError) Unwrap() error { return e.cause }
 // usageText is the one-line synopsis, "usage: " then every verb separated by
 // " | ". printHelp splits it on that separator, so a new verb is added here
 // and nowhere else.
-const usageText = "usage: p-launcher list [--all] | open <ns/name> | create <ns/name> [--no-open] | describe <ns/name> <text> | adopt <ns/name> <cwd-prefix> | archive <ns/name> [--reason done|scrapped|deprioritized|elsewhere] | link add <ns/name> <url> | links refresh | links seen <ns/name> | menu [--toggle-key KEY] | hook | session-brief | desktop lock|unlock | tend [--dry-run] [--max N] | wait <pr-url> checks|review|merge <next step> | wait list | kv get <key> | kv set <key> <value> | backup [DIR] | brief [--dry-run] [--force] [--show] | report [--demo] [--range 7d|30d|90d] [--theme dark|light] [--out DIR] [--open] | help"
+const usageText = "usage: p-launcher list [--all] | open <ns/name> | create <ns/name> [--no-open] | describe <ns/name> <text> | adopt <ns/name> <cwd-prefix> | archive <ns/name> [--reason done|scrapped|deprioritized|elsewhere] | link add <ns/name> <url> | wiki-auto <ns/name> [on|off] | links refresh | links seen <ns/name> | menu [--toggle-key KEY] | hook | session-brief | desktop lock|unlock | tend [--dry-run] [--max N] | wait <pr-url> checks|review|merge <next step> | wait list | kv get <key> | kv set <key> <value> | backup [DIR] | brief [--dry-run] [--force] [--show] | report [--demo] [--range 7d|30d|90d] [--theme dark|light] [--out DIR] [--open] | help"
 
 // usage rejects an invocation and records it: the notification alone never
 // said which arguments were wrong or which session passed them.
@@ -102,6 +102,10 @@ func run(args []string) error {
 		}
 	case "describe":
 		if len(args) != 3 {
+			return usage(args)
+		}
+	case "wiki-auto":
+		if len(args) != 2 && !(len(args) == 3 && (args[2] == "on" || args[2] == "off")) {
 			return usage(args)
 		}
 	case "adopt":
@@ -260,6 +264,16 @@ func run(args []string) error {
 		return Open(s, root, args[1])
 	case "describe":
 		return s.SetDescription(args[1], args[2])
+	case "wiki-auto":
+		if len(args) == 3 {
+			return setWikiAuto(root, args[1], args[2] == "on")
+		}
+		on, err := wikiAuto(root, args[1])
+		if err != nil {
+			return err
+		}
+		fmt.Println(map[bool]string{true: "on", false: "off"}[on])
+		return nil
 	case "adopt":
 		// attribute events a session recorded before its folder was a project
 		// (cwd outside ~/p) to that project; prints how many moved

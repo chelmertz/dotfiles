@@ -26,6 +26,11 @@ p-launcher create <ns>/<name> --no-open
 p-launcher describe <ns>/<name> "<description>"
 ```
 
+For a `personal/` project, ask the user whether the daily wiki ingest should
+take it (it then sends the project's DECISIONS.md and GOTCHAS.md to the wiki
+each evening they changed), and record the answer:
+`p-launcher wiki-auto personal/<name> on` or `off`. Never for `m/`.
+
 Without a description from the user, write one of a few plain words in the
 style of `p-launcher list`. Add every PR or issue URL the conversation is
 waiting on with `p-launcher link add <ns>/<name> <url>`: the session-start

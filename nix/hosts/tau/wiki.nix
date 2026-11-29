@@ -132,6 +132,32 @@ in
     };
   };
 
+  # ── Worker ──────────────────────────────────────────────────────────────
+  # Daily, unattended: `wiki worker` ingests the ~/p/personal projects the
+  # user enrolled (p-launcher wiki-auto), once per change of their notes,
+  # within its own day cap; trail in ~/.local/state/wiki/worker.jsonl. Runs as
+  # the user, through the same starter socket as a hand-run ingest.
+  systemd.user.services.wiki-worker = {
+    description = "wiki: ingest enrolled personal projects whose notes changed";
+    # No ConditionACPower: a skipped 19:00 counts as the day's run, so a day
+    # on battery would never be caught up. A pass mostly waits on the network.
+    unitConfig.ConditionUser = "ch";
+    serviceConfig = {
+      Type = "oneshot";
+      ExecStart = "${wiki}/bin/wiki worker";
+    };
+  };
+  systemd.user.timers.wiki-worker = {
+    description = "wiki: daily unattended ingest at 19:00";
+    wantedBy = [ "timers.target" ];
+    timerConfig = {
+      OnCalendar = "*-*-* 19:00";
+      # Missed while the laptop was shut: runs once on the next wake.
+      Persistent = true;
+      RandomizedDelaySec = "5m";
+    };
+  };
+
   # ── Agent ───────────────────────────────────────────────────────────────
   # One instance per run id; Type=oneshot so `systemctl start` in the starter
   # returns when the agent has exited.

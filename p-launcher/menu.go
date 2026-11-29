@@ -340,6 +340,10 @@ func menuMode(s *Store, root, toggleKey, iconDir string, archived bool) error {
 		if _, err := Create(s, root, path); err != nil {
 			return err
 		}
+		if err := askWikiAuto(root, path, toggleKey, icons); err != nil {
+			// the project exists either way; the answer can be given later
+			notifyInfo("wiki auto-ingest not set for " + path + ": " + err.Error())
+		}
 		return Open(s, root, path)
 	}
 	path, ok := selectRow(rows, idx)
@@ -424,6 +428,9 @@ func createFromIssue(s *Store, root, toggleKey, url string, icons map[string]str
 	path := ns + "/" + issueProjectName(ref.Number, title, ref.Repo)
 	if _, err := Create(s, root, path); err != nil {
 		return err
+	}
+	if err := askWikiAuto(root, path, toggleKey, icons); err != nil {
+		notifyInfo("wiki auto-ingest not set for " + path + ": " + err.Error())
 	}
 	if title != "" {
 		if err := s.SetDescription(path, title); err != nil {
@@ -540,6 +547,7 @@ const (
 	verbDescribe
 	verbAddLink
 	verbContext
+	verbWikiAuto
 	verbCreate // namespace rows in the create pickers; never executed as a verb
 )
 
@@ -554,7 +562,11 @@ func verbRows(p Project) []verbRow {
 	if p.Archived {
 		return []verbRow{{"open (reopen)", verbOpen, "", "reopened"}, {"context", verbContext, "", "context"}}
 	}
-	return []verbRow{{"open", verbOpen, "", "open"}, {"archive", verbArchive, "", "archived"}, {"postpone", verbPostpone, "", "snoozed"}, {"rename", verbRename, "", "rename"}, {"describe", verbDescribe, "", "describe"}, {"add link", verbAddLink, "", "link"}, {"context", verbContext, "", "context"}}
+	vs := []verbRow{{"open", verbOpen, "", "open"}, {"archive", verbArchive, "", "archived"}, {"postpone", verbPostpone, "", "snoozed"}, {"rename", verbRename, "", "rename"}, {"describe", verbDescribe, "", "describe"}, {"add link", verbAddLink, "", "link"}, {"context", verbContext, "", "context"}}
+	if strings.HasPrefix(p.Path, wikiAutoNamespace+"/") {
+		vs = append(vs, verbRow{"wiki auto-ingest", verbWikiAuto, "", "describe"})
+	}
+	return vs
 }
 
 // postponeRows are the snooze lengths; arg is the number of days.
@@ -683,6 +695,21 @@ func verbMenu(s *Store, root, toggleKey string, p Project, vs []verbRow, icons m
 			return err
 		}
 		notifyInfo(text)
+		return nil
+	case verbWikiAuto:
+		on, err := wikiAuto(root, p.Path)
+		if err != nil {
+			return err
+		}
+		now := map[bool]string{true: "on", false: "off"}[on]
+		c, ok, err := pickVerb("wiki auto-ingest is "+now+" for "+p.Path, toggleKey, wikiAutoRows(), icons)
+		if err != nil || !ok {
+			return err
+		}
+		if err := setWikiAuto(root, p.Path, c.arg == "on"); err != nil {
+			return err
+		}
+		notifyInfo("wiki auto-ingest " + c.arg + " for " + p.Path)
 		return nil
 	}
 	return nil

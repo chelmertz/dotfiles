@@ -82,6 +82,16 @@ impl fmt::Display for Command {
     }
 }
 
+/// Who started an ingest: the user by hand, or `wiki worker` unattended.
+/// Rows from before the worker carry none and are read as `Hand`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Trigger {
+    #[default]
+    Hand,
+    Worker,
+}
+
 /// [0-9a-z]{1,22}: a unit instance name that needs no escaping, and with
 /// AGENT_USER_PREFIX within the 31 characters systemd accepts as a user name.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
