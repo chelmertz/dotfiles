@@ -334,16 +334,14 @@
                 mkdir -p "$1" && cd "$1"
               }
 
-              # claude, perms-bypassed but contained: writes only to ~/code, /tmp, claude state.
-              # ~/.claude.json is a symlink into ~/.claude/ — bun's writeFileSync
-              # can't write to a bind-mounted file under a read-only parent dir,
-              # so we redirect it via symlink into a directory that's RW outright.
+              # One-off Claude session from any directory, in ~/p/personal/inbox
+              # (`c m`: ~/p/m/inbox), the projects for tasks too small for their
+              # own. A subshell, so the calling shell stays where it was; the
+              # rest of the arguments go to claude (`c -r`, `c m -c`).
               c() {
-                systemd-run --user --pty --wait --collect --quiet \
-                  -p WorkingDirectory="$PWD" \
-                  -p ProtectHome=read-only \
-                  -p ReadWritePaths="$HOME/code /tmp /run/user/$UID -$HOME/.claude -$HOME/.claude-diary.jsonl -$HOME/.config/claude -$HOME/.config/claude-code -$HOME/.cache/claude -$HOME/.cache/claude-code -$HOME/.local/state/claude -$HOME/.local/state/claude-code -$HOME/.local/share/claude -$HOME/.local/share/claude-code" \
-                  -- claude --dangerously-skip-permissions "$@"
+                local ns=personal
+                if [[ $1 == m ]]; then ns=m; shift; fi
+                (cd ~/p/$ns/inbox && claude "$@")
               }
 
               key() {
