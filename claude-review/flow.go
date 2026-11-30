@@ -226,8 +226,8 @@ func (h tickHost) viewFor(pr PR, s PRState, hold Hold) (View, error) {
 }
 
 // put sends a to elly. Nothing is recorded or notified for a row elly did
-// not take: a PR it does not list yet gets it once refresh sees it there,
-// and a failure is sent again next pass.
+// not take; a failure is sent again next pass. elly takes a row for a PR
+// it does not list yet and shows it once a poll lists the PR.
 func (h tickHost) put(lk prlock.Locked, pr PR, a Annotation, expires time.Time) error {
 	if err := h.elly.Put(pr.URL(), a, expires); err != nil {
 		if refusedWith(err) == http.StatusBadRequest {

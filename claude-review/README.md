@@ -1255,7 +1255,7 @@ on render.
 
 | Field | Rule |
 | --- | --- |
-| `prUrl` | a PR elly currently lists, else 404 |
+| `prUrl` | any PR; for one elly does not list yet the row is kept and shows once a poll lists it |
 | `source` | 1–40 characters of `[a-z0-9-]` |
 | `state` | `handled`, `needs_you`, `running` or `stuck` |
 | `note` | at most 300 characters, plain text, no control characters |

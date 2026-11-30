@@ -84,8 +84,9 @@ func (e Elly) send(method, url string, body []byte) error {
 	return nil
 }
 
-// ellyRefused is elly answering a write with anything but 204: 404 when it
-// does not list the PR, 400 when it refuses the row, 5xx when it failed.
+// ellyRefused is elly answering a write with anything but 204: 400 when it
+// refuses the row, 5xx when it failed. elly keeps a row for a PR it does
+// not list yet and shows it once a poll lists the PR.
 type ellyRefused struct {
 	Method, URL, Text string
 	Status            int
