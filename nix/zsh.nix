@@ -334,13 +334,25 @@
                 mkdir -p "$1" && cd "$1"
               }
 
-              # One-off Claude session from any directory, in ~/p/personal/inbox
-              # (`c m`: ~/p/m/inbox), the projects for tasks too small for their
-              # own. A subshell, so the calling shell stays where it was; the
-              # rest of the arguments go to claude (`c -r`, `c m -c`).
+              # One-off Claude session from any directory, in ~/p/m/inbox (work)
+              # or ~/p/personal/inbox, the projects for tasks too small for their
+              # own. Asks which, Enter meaning work; `c w` / `c p` skip the
+              # question. A subshell, so the calling shell stays where it was;
+              # the rest of the arguments go to claude (`c -r`, `c p -c`).
               c() {
-                local ns=personal
-                if [[ $1 == m ]]; then ns=m; shift; fi
+                local ns key
+                case $1 in
+                  w) ns=m; shift ;;
+                  p) ns=personal; shift ;;
+                  *)
+                    read -k1 "key?inbox: [w]ork (Enter) or [p]ersonal? "
+                    print
+                    case $key in
+                      $'\n'|w) ns=m ;;
+                      p) ns=personal ;;
+                      *) print -u2 "c: no inbox for '$key'"; return 1 ;;
+                    esac ;;
+                esac
                 (cd ~/p/$ns/inbox && claude "$@")
               }
 
