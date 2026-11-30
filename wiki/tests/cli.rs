@@ -80,7 +80,7 @@ fn lint_exits_non_zero_on_findings_only() {
 }
 
 #[test]
-fn query_gives_vault_notes_to_work_projects_only() {
+fn query_gives_vault_notes_to_every_project() {
     let d = Dir::new("query");
     let w = d.0.join("wiki");
     let v = d.0.join("vault");
@@ -99,7 +99,8 @@ fn query_gives_vault_notes_to_work_projects_only() {
     assert!(work.contains("eversports/pricing.md") && work.contains("personal/courts.md"), "{work}");
     assert!(work.contains("vault notes") && work.contains("> - court pricing question"), "{work}");
     let personal = ask(&p.join("personal/notes"));
-    assert!(personal.contains("personal/courts.md") && !personal.contains("eversports/") && !personal.contains("vault notes"), "{personal}");
+    assert!(personal.contains("personal/courts.md") && !personal.contains("eversports/pricing.md"), "{personal}");
+    assert!(personal.contains("vault notes") && personal.contains("> - court pricing question"), "{personal}");
     let o = wiki(&d.0, &["query"]);
     assert!(!o.status.success() && text(&o).1.contains("usage: wiki query"));
 }

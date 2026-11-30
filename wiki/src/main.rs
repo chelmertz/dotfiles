@@ -290,7 +290,7 @@ fn run_usage(args: &[String]) -> Result<(), String> {
 
 /// Searches the pages a session in the current directory may read:
 /// `wiki query [--wiki DIR] [--p-root DIR] [--vault DIR] [--limit N] words...`.
-/// Sessions in eversports projects also get vault notes, as a separate group.
+/// Every session also gets vault notes, as a separate group.
 fn run_query(args: &[String]) -> Result<(), String> {
     // Leading --flag value pairs, then the words.
     let mut split = 0;

@@ -1,6 +1,5 @@
-//! `wiki query`: deterministic BM25 over the wiki's pages and, for sessions
-//! in eversports projects, over vault notes (Slack, mail, daily integration
-//! notes) as a separate group. No model runs; what a session reads is page
+//! `wiki query`: deterministic BM25 over the wiki's pages and over vault
+//! notes (Slack, mail, daily integration notes) as a separate group. No model runs; what a session reads is page
 //! text, verbatim, with the page it came from.
 
 use std::collections::HashMap;
@@ -128,8 +127,8 @@ pub fn search(secs: &[Section], query: &str, limit: usize) -> Vec<Hit> {
     hits
 }
 
-/// The whole answer `wiki query` prints: the wiki group, then for eversports
-/// sessions the vault group, each searched on its own so vault text can
+/// The whole answer `wiki query` prints: the wiki group, then the vault
+/// group, each searched on its own so vault text can
 /// never move a wiki hit. Unreadable vault sources go to `skipped`.
 pub fn answer(wiki: &Path, vault: &Path, orgs: &[Org], words: &str, limit: usize) -> Result<(String, Vec<String>), String> {
     let secs = load(wiki, orgs)?;
@@ -145,18 +144,17 @@ pub fn answer(wiki: &Path, vault: &Path, orgs: &[Org], words: &str, limit: usize
 
 /// Vault notes that capture other people's words: work Slack and mail items,
 /// and the daily integration notes. Their org is not marked line by line
-/// (slack.md is work Slack; mail.md and integrations/ mix both), so only a
-/// session in an eversports project reads them.
+/// (slack.md is work Slack; mail.md and integrations/ mix both); every
+/// session reads them, by the user's choice of 2026-11-30.
 pub const VAULT_NOTES: &[&str] = &["slack.md", "mail.md"];
 pub const VAULT_DIRS: &[&str] = &["integrations"];
 
 /// Whether a session for these orgs may search the vault notes. The vault
 /// is not split by employer and holds Eversports' Slack and mail, so a
-/// future employer gets its own arm here, never this one by default.
+/// future org gets its own arm here, decided rather than defaulted.
 pub fn reads_vault(orgs: &[Org]) -> bool {
     orgs.iter().any(|o| match o {
-        Org::Eversports => true,
-        Org::Personal => false,
+        Org::Eversports | Org::Personal => true,
     })
 }
 
@@ -362,7 +360,7 @@ mod tests {
     }
 
     #[test]
-    fn vault_notes_are_split_per_item_and_only_for_work_sessions() {
+    fn vault_notes_are_split_per_item_and_read_by_every_session() {
         let d = TempDir::new();
         let v = d.path();
         fs::create_dir_all(v.join("integrations")).unwrap();
@@ -377,7 +375,7 @@ mod tests {
         let hits = search(&secs, "padel deploy", 5);
         assert_eq!(hits.iter().filter(|h| h.section.page.contains("integrations")).count(), 1, "conflict copy skipped, one section per heading");
         assert_eq!(hits[0].section.heading, "Pull requests");
-        assert!(reads_vault(&[Org::Eversports, Org::Personal]) && !reads_vault(&[Org::Personal]));
+        assert!(reads_vault(&[Org::Eversports, Org::Personal]) && reads_vault(&[Org::Personal]));
         assert_eq!(load_vault(&d.path().join("none")).0.len(), 0);
     }
 
@@ -421,7 +419,7 @@ mod tests {
         assert!(with_vault.starts_with(&alone), "wiki group changed:\n{alone}\n---\n{with_vault}");
         assert!(with_vault[alone.len()..].contains("vault notes"), "{with_vault}");
         let (personal, _) = answer(&w, &v, &[Org::Personal], "court pricing", 5).unwrap();
-        assert!(!personal.contains("vault notes"));
+        assert!(personal.contains("vault notes"), "a personal session reads the vault too: {personal}");
     }
 
     #[test]
