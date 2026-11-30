@@ -12,6 +12,7 @@ mod peer;
 mod policy;
 mod proxy;
 mod query;
+mod querylog;
 mod run;
 mod starter;
 mod stream;
@@ -277,20 +278,34 @@ fn run_lint(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-/// Tokens per org, command and week from meta/usage/*.jsonl:
-/// `wiki usage [--wiki DIR] [--since YYYY-MM-DD]`.
+/// Tokens per org, command and week from meta/usage/*.jsonl, then the
+/// query log: `wiki usage [--wiki DIR] [--state DIR] [--since YYYY-MM-DD]`.
 fn run_usage(args: &[String]) -> Result<(), String> {
-    let f = flags(args, &["wiki", "since"])?;
+    let f = flags(args, &["wiki", "since", "state"])?;
     let wiki = wiki_dir(&f)?;
     let since = f.get("since").map(|s| usage::parse_date(s)).transpose()?;
     let (rows, bad) = usage::load(&wiki.join("meta").join("usage"))?;
     print!("{}", usage::render(&usage::report(&rows, since), bad));
+    let (queries, bad) = querylog::load(&state_dir(&f)?.join(QUERY_LOG))?;
+    print!("{}", querylog::render(&querylog::report(&queries, since), bad));
     Ok(())
 }
 
+/// The query log's name in the state directory.
+const QUERY_LOG: &str = "queries.jsonl";
+
+/// --state, or ~/.local/state/wiki.
+fn state_dir(f: &HashMap<String, String>) -> Result<PathBuf, String> {
+    match f.get("state") {
+        Some(s) => Ok(PathBuf::from(s)),
+        None => Ok(PathBuf::from(format!("{}/.local/state/wiki", std::env::var("HOME").map_err(|_| "no HOME")?))),
+    }
+}
+
 /// Searches the pages a session in the current directory may read:
-/// `wiki query [--wiki DIR] [--p-root DIR] [--vault DIR] [--limit N] words...`.
-/// Every session also gets vault notes, as a separate group.
+/// `wiki query [--wiki DIR] [--p-root DIR] [--vault DIR] [--state DIR] [--limit N] words...`.
+/// Every session also gets vault notes, as a separate group. Each query is
+/// logged; a log that cannot be written is reported, never fails the query.
 fn run_query(args: &[String]) -> Result<(), String> {
     // Leading --flag value pairs, then the words.
     let mut split = 0;
@@ -298,10 +313,10 @@ fn run_query(args: &[String]) -> Result<(), String> {
         split += 2;
     }
     let split = split.min(args.len());
-    let f = flags(&args[..split], &["wiki", "p-root", "limit", "vault"])?;
+    let f = flags(&args[..split], &["wiki", "p-root", "limit", "vault", "state"])?;
     let words = args[split..].join(" ");
     if words.trim().is_empty() {
-        return Err("usage: wiki query [--wiki DIR] [--vault DIR] [--p-root DIR] [--limit N] <words...>".into());
+        return Err("usage: wiki query [--wiki DIR] [--vault DIR] [--p-root DIR] [--state DIR] [--limit N] <words...>".into());
     }
     let home = std::env::var("HOME").map_err(|_| "no HOME")?;
     let wiki = wiki_dir(&f)?;
@@ -310,10 +325,14 @@ fn run_query(args: &[String]) -> Result<(), String> {
     let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
     let orgs = query::orgs_for(&p_root, &cwd);
     let vault = PathBuf::from(f.get("vault").cloned().unwrap_or(format!("{home}/sync/notes")));
-    let (out, skipped) = query::answer(&wiki, &vault, &orgs, &words, limit)?;
-    print!("{out}");
-    for s in &skipped {
+    let a = query::answer(&wiki, &vault, &orgs, &words, limit)?;
+    print!("{}", a.out);
+    for s in &a.skipped {
         eprintln!("wiki: vault source left out: {s}");
+    }
+    let entry = querylog::Entry { t: worker::now_secs(), project: querylog::project_of(&p_root, &cwd), words, pages: a.pages, vault: a.vault };
+    if let Err(e) = state_dir(&f).and_then(|s| querylog::append(&s.join(QUERY_LOG), &entry)) {
+        eprintln!("wiki: query not logged: {e}");
     }
     Ok(())
 }

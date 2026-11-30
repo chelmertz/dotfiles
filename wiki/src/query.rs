@@ -127,19 +127,29 @@ pub fn search(secs: &[Section], query: &str, limit: usize) -> Vec<Hit> {
     hits
 }
 
+/// What `wiki query` prints, plus how many sections each group matched
+/// (for the query log). Unreadable vault sources go to `skipped`.
+pub struct Answer {
+    pub out: String,
+    pub skipped: Vec<String>,
+    pub pages: usize,
+    pub vault: usize,
+}
+
 /// The whole answer `wiki query` prints: the wiki group, then the vault
-/// group, each searched on its own so vault text can
-/// never move a wiki hit. Unreadable vault sources go to `skipped`.
-pub fn answer(wiki: &Path, vault: &Path, orgs: &[Org], words: &str, limit: usize) -> Result<(String, Vec<String>), String> {
+/// group, each searched on its own so vault text can never move a wiki hit.
+pub fn answer(wiki: &Path, vault: &Path, orgs: &[Org], words: &str, limit: usize) -> Result<Answer, String> {
     let secs = load(wiki, orgs)?;
-    let mut out = render(&search(&secs, words, limit), orgs);
-    let mut skipped = Vec::new();
+    let hits = search(&secs, words, limit);
+    let mut a = Answer { out: render(&hits, orgs), skipped: Vec::new(), pages: hits.len(), vault: 0 };
     if reads_vault(orgs) {
         let (notes, s) = load_vault(vault);
-        skipped = s;
-        out.push_str(&render_vault(&search(&notes, words, limit)));
+        let vhits = search(&notes, words, limit);
+        a.skipped = s;
+        a.vault = vhits.len();
+        a.out.push_str(&render_vault(&vhits));
     }
-    Ok((out, skipped))
+    Ok(a)
 }
 
 /// Vault notes that capture other people's words: work Slack and mail items,
@@ -411,14 +421,18 @@ mod tests {
         page(&w, "eversports/padel.md", "# Padel\ncourt booking quirks\n## Pricing\ncourt pricing per hour\n");
         page(&w, "personal/home.md", "# Home\ncourt in the garden\n");
         let orgs = [Org::Eversports, Org::Personal];
-        let (alone, _) = answer(&w, &d.path().join("no-vault"), &orgs, "court pricing", 5).unwrap();
+        let alone = answer(&w, &d.path().join("no-vault"), &orgs, "court pricing", 5).unwrap();
+        assert_eq!((alone.pages, alone.vault), (3, 0), "Padel, Pricing and Home each match");
+        let alone = alone.out;
         let v = d.path().join("vault");
         fs::create_dir_all(&v).unwrap();
         fs::write(v.join("slack.md"), "- court pricing court pricing court pricing\n").unwrap();
-        let (with_vault, _) = answer(&w, &v, &orgs, "court pricing", 5).unwrap();
+        let with_vault = answer(&w, &v, &orgs, "court pricing", 5).unwrap();
+        assert_eq!((with_vault.pages, with_vault.vault), (3, 1));
+        let with_vault = with_vault.out;
         assert!(with_vault.starts_with(&alone), "wiki group changed:\n{alone}\n---\n{with_vault}");
         assert!(with_vault[alone.len()..].contains("vault notes"), "{with_vault}");
-        let (personal, _) = answer(&w, &v, &[Org::Personal], "court pricing", 5).unwrap();
+        let personal = answer(&w, &v, &[Org::Personal], "court pricing", 5).unwrap().out;
         assert!(personal.contains("vault notes"), "a personal session reads the vault too: {personal}");
     }
 

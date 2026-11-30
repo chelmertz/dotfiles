@@ -91,7 +91,7 @@ fn query_gives_vault_notes_to_every_project() {
     fs::create_dir_all(p.join("m/booking")).unwrap();
     fs::create_dir_all(p.join("personal/notes")).unwrap();
     let ask = |cwd: &Path| {
-        let o = wiki(cwd, &["query", "--wiki", w.to_str().unwrap(), "--vault", v.to_str().unwrap(), "--p-root", p.to_str().unwrap(), "court", "pricing"]);
+        let o = wiki(cwd, &["query", "--wiki", w.to_str().unwrap(), "--vault", v.to_str().unwrap(), "--p-root", p.to_str().unwrap(), "--state", d.0.join("state").to_str().unwrap(), "court", "pricing"]);
         assert!(o.status.success(), "{:?}", text(&o));
         text(&o).0
     };
@@ -103,6 +103,24 @@ fn query_gives_vault_notes_to_every_project() {
     assert!(personal.contains("vault notes") && personal.contains("> - court pricing question"), "{personal}");
     let o = wiki(&d.0, &["query"]);
     assert!(!o.status.success() && text(&o).1.contains("usage: wiki query"));
+    let o = wiki(&p.join("personal/notes"), &["query", "--wiki", w.to_str().unwrap(), "--vault", v.to_str().unwrap(), "--p-root", p.to_str().unwrap(), "--state", d.0.join("state").to_str().unwrap(), "zebra", "migration"]);
+    assert!(o.status.success() && text(&o).1.is_empty(), "{:?}", text(&o));
+
+    // Every query above is in the log, and `wiki usage` reads it back.
+    let log = fs::read_to_string(d.0.join("state/queries.jsonl")).unwrap();
+    assert_eq!(log.lines().count(), 3, "{log}");
+    assert!(log.lines().next().unwrap().contains(r#""project":"m/booking","words":"court pricing","pages":2,"vault":1"#), "{log}");
+    let o = wiki(&d.0, &["usage", "--wiki", w.to_str().unwrap(), "--state", d.0.join("state").to_str().unwrap()]);
+    let out = text(&o).0;
+    assert!(o.status.success(), "{out}");
+    assert!(out.contains("  all                              3 queries     1 found no page\n"), "{out}");
+    assert!(out.contains(r#"1x  last "#) && out.contains(r#""zebra migration"  (personal/notes)"#), "{out}");
+
+    // A log that cannot be written is reported, and the answer still printed.
+    fs::write(d.0.join("blocked"), "").unwrap();
+    let o = wiki(&p.join("personal/notes"), &["query", "--wiki", w.to_str().unwrap(), "--vault", v.to_str().unwrap(), "--p-root", p.to_str().unwrap(), "--state", d.0.join("blocked/state").to_str().unwrap(), "court"]);
+    let (out, err) = text(&o);
+    assert!(o.status.success() && out.contains("personal/courts.md") && err.contains("wiki: query not logged:"), "{out}\n{err}");
 }
 
 #[test]

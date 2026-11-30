@@ -76,7 +76,7 @@ pub fn parse_date(s: &str) -> Result<i64, String> {
     Ok(days_from_civil(y, m, d))
 }
 
-fn ymd(day: i64) -> String {
+pub fn ymd(day: i64) -> String {
     let (y, m, d) = civil_from_days(day);
     format!("{y:04}-{m:02}-{d:02}")
 }
