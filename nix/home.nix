@@ -1120,8 +1120,12 @@ in
     # machine-local review-repos file beside this config, not in this repo.
     round_wrapper = [ "capped" ];
     # Rounds per PR per 24 h. The default 6 paused an author's ordinary hour
-    # of push-and-reply; total_daily_cap (24) still bounds the whole day.
+    # of push-and-reply; total_daily_cap still bounds the whole day.
     daily_cap = 12;
+    # Rounds across all PRs per 24 h. The default 24 paused real load twice
+    # (2026-11-19, 2026-12-01: 13-24 rounds on busy days). Wide on purpose
+    # until 2026-12-15; then size it from the ledger's rounds table.
+    total_daily_cap = 100;
     # A review asked of the user starts without a first click: 65 of 72 PRs
     # started with a click on the offer anyway (2026-11-20).
     auto_start = true;
