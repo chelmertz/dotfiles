@@ -101,7 +101,7 @@ func newTickHost(d Deps, cfg Config, l *Ledger, user string) tickHost {
 		blocked:     func(id ids.SessionID) (string, bool) { return BlockedOn(d.ClaudeDir, id) },
 		lastMessage: func(id ids.SessionID, from int64) (string, error) { return LastMessage(d.ClaudeDir, id, from) },
 		findRepo: func(pr PR) (string, string, error) {
-			return d.FindRepo(cfg.GitRepoRoots, cfg.ClonePath, pr)
+			return findOrClone(d, cfg, pr)
 		},
 		transcriptSize: func(id ids.SessionID) int64 { return TranscriptSize(d.ClaudeDir, id) },
 		start: func(dir string, argv []string) error {
@@ -242,4 +242,20 @@ func requestOwnReview(d Deps, cfg Config, pr PR, p ghPull) error {
 	}
 	_, err = d.Gh("api", "-X", "POST", GitHub{}.api(pr, "pulls/%d/requested_reviewers", pr.Number), "-f", "reviewers[]="+me)
 	return err
+}
+
+// findOrClone is FindRepo that clones a repository in review_repos to
+// clone_path when no clone exists, so a review request on a repository new
+// to this machine runs unattended. review_repos is the only gate: a
+// repository outside it keeps the "not cloned" error for the user.
+func findOrClone(d Deps, cfg Config, pr PR) (string, string, error) {
+	dir, remote, err := d.FindRepo(cfg.GitRepoRoots, cfg.ClonePath, pr)
+	var nf *notFoundError
+	if !errors.As(err, &nf) || d.Clone == nil || !repoAllowed(pr.Owner, pr.Repo, cfg.ReviewRepos) {
+		return dir, remote, err
+	}
+	if cerr := d.Clone(nf.repo(), nf.target); cerr != nil {
+		return "", "", fmt.Errorf("claude-review: cloning %s to %s: %w", nf.repo(), nf.target, cerr)
+	}
+	return d.FindRepo(cfg.GitRepoRoots, cfg.ClonePath, pr)
 }

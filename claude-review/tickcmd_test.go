@@ -186,3 +186,49 @@ func TestTickResetClearsTheBreaker(t *testing.T) {
 		t.Errorf("still tripped: %q", reason)
 	}
 }
+
+// A PR in review_repos whose repository has no local clone gets one at
+// clone_path, so a review request on a new repo runs without the user. Any
+// other repo, or a clone that fails, keeps the "not cloned" error.
+func TestNewTickHostClonesAllowedRepos(t *testing.T) {
+	cases := []struct {
+		name     string
+		pr       PR
+		cloneErr error
+		wantDir  string
+		wantCall string
+	}{
+		{"allowed", PR{Owner: "acme", Repo: "widgets"}, nil, "/c/acme/widgets", "acme/widgets /c/acme/widgets"},
+		{"not allowed", PR{Owner: "other", Repo: "widgets"}, nil, "", ""},
+		{"clone fails", PR{Owner: "acme", Repo: "widgets"}, errors.New("denied"), "", "acme/widgets /c/acme/widgets"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			h := verbHost(t)
+			cloned := false
+			var calls []string
+			h.d.FindRepo = func(_ []string, _ string, pr PR) (string, string, error) {
+				if cloned {
+					return "/c/" + pr.Owner + "/" + pr.Repo, "origin", nil
+				}
+				return "", "", &notFoundError{pr: pr, target: "/c/" + pr.Owner + "/" + pr.Repo}
+			}
+			h.d.Clone = func(slug, target string) error {
+				calls = append(calls, slug+" "+target)
+				cloned = c.cloneErr == nil
+				return c.cloneErr
+			}
+			th := newTickHost(h.d, Config{ReviewRepos: []string{"acme/*"}}, nil, "me")
+			dir, _, err := th.findRepo(c.pr)
+			if dir != c.wantDir || (c.wantDir == "") != (err != nil) {
+				t.Errorf("dir %q, err %v; want dir %q", dir, err, c.wantDir)
+			}
+			if got := strings.Join(calls, ";"); got != c.wantCall {
+				t.Errorf("clone calls %q, want %q", got, c.wantCall)
+			}
+			if c.cloneErr != nil && (err == nil || !strings.Contains(err.Error(), "denied")) {
+				t.Errorf("a failed clone hid its reason: %v", err)
+			}
+		})
+	}
+}

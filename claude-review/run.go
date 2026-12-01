@@ -59,6 +59,9 @@ type Deps struct {
 	Sessions Sessions
 	// Trust marks a clone trusted for Claude Code before a background launch.
 	Trust func(dir string) error
+	// Clone clones owner/repo (slug) to target, for a PR in review_repos
+	// that has no local clone yet.
+	Clone func(slug, target string) error
 }
 
 const usageText = `usage: claude-review [--dry-run] <pr>

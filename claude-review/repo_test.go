@@ -386,3 +386,19 @@ func TestNotFound_NotificationIsShortAndSaysMiddleClick(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 }
+
+// cloneRepo never writes into a path that exists: a folder there that
+// FindRepo did not accept is the user's, whatever it holds.
+func TestCloneRepoRefusesAnExistingPath(t *testing.T) {
+	dir := t.TempDir()
+	keep := filepath.Join(dir, "mine")
+	if err := os.WriteFile(keep, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := cloneRepo(nil)("acme/widgets", dir); err == nil || !strings.Contains(err.Error(), "exists") {
+		t.Fatalf("err %v", err)
+	}
+	if _, err := os.Stat(keep); err != nil {
+		t.Errorf("the existing folder was touched: %v", err)
+	}
+}

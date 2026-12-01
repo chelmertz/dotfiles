@@ -50,6 +50,7 @@ func realDeps() Deps {
 		Gh:             ghRun,
 		Sessions:       realSessions(dirs.claude, goos(), h.execOutput),
 		Trust:          func(dir string) error { return ensureTrusted(dirs.claudeJSON, dir) },
+		Clone:          cloneRepo(h.environ),
 	}
 }
 

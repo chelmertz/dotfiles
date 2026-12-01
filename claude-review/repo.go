@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -9,6 +10,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 )
 
 // maxRepoDepth is how many directory levels below a root a repo folder may
@@ -207,4 +209,32 @@ func dirsNamed(root, name string) []string {
 func isCheckout(dir string) bool {
 	_, err := os.Lstat(filepath.Join(dir, ".git"))
 	return err == nil
+}
+
+// cloneTimeout bounds one clone; the largest work repository takes minutes.
+const cloneTimeout = 15 * time.Minute
+
+// cloneRepo clones slug to target with gh, which picks the user's protocol.
+// It never writes into an existing path, and removes a partial clone so the
+// next attempt starts clean. Every credential prompt is shut: tick runs with
+// no one to answer it.
+func cloneRepo(environ []string) func(slug, target string) error {
+	return func(slug, target string) error {
+		if _, err := os.Lstat(target); err == nil {
+			return fmt.Errorf("%s exists but is not a clone of %s", target, slug)
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		cmd, cancel, timedOut := boundedCommand(cloneTimeout, "gh", "repo", "clone", slug, target)
+		defer cancel()
+		cmd.Env = append(append([]string(nil), environ...),
+			"GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=false", "SSH_ASKPASS=", "SSH_ASKPASS_REQUIRE=never",
+			"GIT_SSH_COMMAND=ssh -oBatchMode=yes")
+		out, err := cmd.CombinedOutput()
+		if err = timedOut(err); err != nil {
+			_ = os.RemoveAll(target)
+			return fmt.Errorf("%w: %s", err, lastLineOr(string(out), ""))
+		}
+		return nil
+	}
 }
