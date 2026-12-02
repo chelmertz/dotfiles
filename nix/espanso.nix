@@ -383,6 +383,10 @@
         replace = "🤝";
       }
       {
+        trigger = "::hug";
+        replace = "🤗";
+      }
+      {
         trigger = "::ship";
         replace = "🚢";
       }
