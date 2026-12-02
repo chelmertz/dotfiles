@@ -760,32 +760,15 @@ func (h tickHost) leave(pr PR, s skip) {
 	fmt.Fprintf(h.out, "%s %s: %s\n", verb, pr.URL(), s)
 }
 
-// hold keeps p's owed round back when the PR changed under its first look,
-// the daily cap or the breaker says so, and reports whether it did. The
-// first-look move runs under the PR's lock; a PR a click holds is left this
-// pass, held.
+// hold keeps p's owed round back when the daily cap or the breaker says
+// so, and reports whether it did.
 func (h tickHost) hold(p Planned, held map[string]Hold) (bool, error) {
 	hold, err := h.holdOf(p)
 	if err != nil {
 		return false, err
 	}
 	note := hold.note()
-	if p.Gate == gateFreshLook {
-		lk, err := lockPR(p.PR, h.lock)
-		if errors.Is(err, errLocked) {
-			h.leave(p.PR, skipClickHolds)
-			return true, nil
-		}
-		if err != nil {
-			return false, err
-		}
-		note = "the PR changed under its first look"
-		_, err = h.move(lk, p.PR, Event{Kind: evChangedUnderFirstLook, Head: p.Head})
-		lk.Unlock()
-		if err != nil {
-			return false, err
-		}
-	} else if note != "" {
+	if note != "" {
 		held[p.PR.URL()] = hold
 	}
 	if note != "" && h.out != nil {
@@ -1087,11 +1070,7 @@ func (h tickHost) answerOwes(p Planned) (Planned, error) {
 	if err != nil || !answered {
 		return p, err
 	}
-	acc, _, err := h.ledger.Acceptance(p.PR)
-	if err != nil {
-		return p, err
-	}
-	open, gate, err := gateFor(p.PR, acc, p.Head, h.tcfg, h.ledger, h.gh, h.now())
+	open, gate, err := gateFor(p.PR, h.tcfg, h.ledger, h.gh, h.now())
 	if err != nil {
 		return p, err
 	}

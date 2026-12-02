@@ -251,8 +251,6 @@ func migratedState(a Annotation) PRState {
 			return PRState{State: stAwaiting, Kind: kindDismiss}
 		case draftsNote.MatchString(n):
 			return PRState{State: stAwaiting, Kind: kindDrafts, Detail: draftsNote.FindStringSubmatch(n)[1]}
-		case strings.HasPrefix(n, "the PR changed under its first look"):
-			return PRState{State: stHeld, Kind: kindFresh}
 		case n == legacyWindowNote:
 			return PRState{State: stHeld, Kind: kindWindow}
 		}

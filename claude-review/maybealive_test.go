@@ -223,10 +223,10 @@ func TestARestoreChecksTheHeadOverTheChain(t *testing.T) {
 		t.Errorf("an old question deep in the chain survived: %+v", next)
 	}
 	// Held states keep their head across a push, as today.
-	fresh := PRState{State: stHeld, Kind: kindFresh, Head: "old"}
-	w2 := PRState{State: stHeld, Kind: kindWindow, Head: "old", Prev: &fresh}
-	if next, _, _ = transition(w2, Event{Kind: evWindowClosed, Head: "new"}, t0); next.Kind != kindFresh {
-		t.Errorf("held fresh lost across a restore: %+v", next)
+	launch := PRState{State: stHeld, Kind: kindLaunch, Detail: launchNotStarted, Head: "old"}
+	w2 := PRState{State: stHeld, Kind: kindWindow, Head: "old", Prev: &launch}
+	if next, _, _ = transition(w2, Event{Kind: evWindowClosed, Head: "new"}, t0); next.Kind != kindLaunch {
+		t.Errorf("held launch lost across a restore: %+v", next)
 	}
 }
 
@@ -423,7 +423,7 @@ func TestTheChainDepthIsPinned(t *testing.T) {
 	posted := PRState{State: stHandled, Kind: kindPosted}
 	events := []Event{
 		{Kind: evClick}, {Kind: evLaunched}, {Kind: evAbandoned}, {Kind: evFailedToStart, Class: launchNotStarted},
-		{Kind: evOwed}, {Kind: evOwed, Trigger: Requested{At: t0}}, {Kind: evChangedUnderFirstLook}, {Kind: evPush, Head: "x"},
+		{Kind: evOwed}, {Kind: evOwed, Trigger: Requested{At: t0}}, {Kind: evPush, Head: "x"},
 		{Kind: evBlocked, Question: "q"}, {Kind: evResumed}, {Kind: evEnded, Next: &posted},
 		{Kind: evWindowOpened}, {Kind: evWindowClosed}, {Kind: evUserApproved}, {Kind: evLaunchCleared, Class: launchNotStarted},
 	}

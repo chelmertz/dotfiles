@@ -51,10 +51,7 @@ func TestTransition(t *testing.T) {
 		{"owed from idle", idle, Event{Kind: evOwed, Head: "bbb"}, stRunning, kindTick, nil, true},
 		{"owed from handled", posted, Event{Kind: evOwed}, stRunning, kindTick, nil, true},
 		{"owed from launch failed", PRState{State: stHeld, Kind: kindLaunch, Detail: launchNotStarted}, Event{Kind: evOwed}, stRunning, kindTick, nil, true},
-		{"owed under a first look", posted, Event{Kind: evChangedUnderFirstLook}, stHeld, kindFresh, nil, true},
-		{"click looks again", st(stHeld, kindFresh), Event{Kind: evClick}, stStarting, kindClick, nil, true},
 		{"owed while running", running, Event{Kind: evOwed}, stRunning, kindTick, nil, false},
-		{"owed on fresh look", st(stHeld, kindFresh), Event{Kind: evOwed}, stHeld, kindFresh, nil, false},
 		{"owed under a window", window, Event{Kind: evOwed}, stHeld, kindWindow, nil, false},
 		{"a push does not lift stuck", stuck, Event{Kind: evOwed}, stStuck, kindFailed, nil, false},
 		{"a re-request lifts stuck", stuck, Event{Kind: evOwed, Trigger: Requested{At: t0}}, stRunning, kindTick, nil, true},
@@ -234,7 +231,6 @@ func TestAMoveLeavingNoApproveRevokesTokens(t *testing.T) {
 	revokes := func(effects []Effect) bool { return slices.Contains(effects, efRevokeTokens) }
 	for name, e := range map[string]Event{
 		"re-request":    {Kind: evOwed, Head: "h1", Trigger: Requested{At: t0}},
-		"first look":    {Kind: evChangedUnderFirstLook, Head: "h1"},
 		"failed launch": {Kind: evFailedToStart, Class: launchNotStarted},
 		"closed":        {Kind: evClosed},
 	} {

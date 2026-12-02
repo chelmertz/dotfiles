@@ -49,12 +49,6 @@ func TestGitHubGate(t *testing.T) {
 	if _, open, err := merged.Base(widgetsPR); err != nil || open {
 		t.Errorf("a merged PR reads as open: %v %v", open, err)
 	}
-	if ok, err := gh.Descends(widgetsPR, "h1", "h2"); err != nil || !ok {
-		t.Errorf("ahead: %v %v", ok, err)
-	}
-	if ok, err := gh.Descends(widgetsPR, "hx", "h2"); err != nil || ok {
-		t.Errorf("diverged: %v %v", ok, err)
-	}
 }
 
 func TestGitHubRoundFacts(t *testing.T) {

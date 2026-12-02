@@ -52,7 +52,7 @@ func TestMigratePRState(t *testing.T) {
 		{"approve", Annotation{State: stateNeedsYou, Note: "LGTM at aaaaaaaaa; approve it if you agree"}, false, stAwaiting, kindApprove, ""},
 		{"dismissed", Annotation{State: stateNeedsYou, Note: "new findings after your approval; your approval was dismissed"}, false, stAwaiting, kindDismiss, ""},
 		{"drafts", Annotation{State: stateNeedsYou, Note: "the round left 3 unsent comments in a draft review; submit or discard it on GitHub"}, false, stAwaiting, kindDrafts, "3"},
-		{"fresh look", Annotation{State: stateNeedsYou, Note: "the PR changed under its first look (force-push or new base); click claude review to look again"}, false, stHeld, kindFresh, ""},
+		{"fresh look reads as idle", Annotation{State: stateNeedsYou, Note: "the PR changed under its first look (force-push or new base); click claude review to look again"}, false, stIdle, "", ""},
 		{"window", Annotation{State: stateNeedsYou, Note: legacyWindowNote}, false, stHeld, kindWindow, ""},
 		{"paused", Annotation{State: stateNeedsYou, Note: "paused: the daily round limit for this PR is reached"}, false, stIdle, "", ""},
 		{"refused, summary posted", Annotation{State: stateStuck, Note: "a post was refused over the limit; no more rounds on this PR until you start one again"}, false, stHandled, kindPosted, detailCapped},

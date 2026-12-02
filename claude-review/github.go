@@ -61,18 +61,6 @@ func (g GitHub) Base(pr PR) (string, bool, error) {
 	return p.Base.Ref, pullState(p) == prOpen, err
 }
 
-// Descends: GitHub's compare of from...head is "ahead" or "identical" when
-// head still contains from, and "diverged" or "behind" after a force-push.
-func (g GitHub) Descends(pr PR, from, head string) (bool, error) {
-	var c struct {
-		Status string `json:"status"`
-	}
-	if err := g.getJSON(&c, g.api(pr, "compare/%s...%s", from, head)); err != nil {
-		return false, err
-	}
-	return c.Status == "ahead" || c.Status == "identical", nil
-}
-
 const unresolvedThreadsQuery = `query($owner: String!, $repo: String!, $n: Int!) {
   repository(owner: $owner, name: $repo) { pullRequest(number: $n) {
     reviewThreads(first: 100) { nodes { isResolved comments(first: 1) { nodes { author { login } } } } } } } }`

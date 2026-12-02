@@ -1,0 +1,157 @@
+# stored state | incoming | round started | state after | elly row
+(none) | request | yes | running{tick} | running: started by tick
+(none) | replies | yes | running{tick} | running: started by tick
+(none) | push | yes | running{tick} | running: started by tick
+(none) | push+request | yes | running{tick} | running: started by tick
+(none) | retarget+push | yes | running{tick} | running: started by tick
+(none) | retarget+request | yes | running{tick} | running: started by tick
+idle | request | yes | running{tick} | running: started by tick
+idle | replies | yes | running{tick} | running: started by tick
+idle | push | yes | running{tick} | running: started by tick
+idle | push+request | yes | running{tick} | running: started by tick
+idle | retarget+push | yes | running{tick} | running: started by tick
+idle | retarget+request | yes | running{tick} | running: started by tick
+starting{click} elly | request | yes | running{tick} | running: started by tick
+starting{click} elly | replies | yes | running{tick} | running: started by tick
+starting{click} elly | push | yes | running{tick} | running: started by tick
+starting{click} elly | push+request | yes | running{tick} | running: started by tick
+starting{click} elly | retarget+push | yes | running{tick} | running: started by tick
+starting{click} elly | retarget+request | yes | running{tick} | running: started by tick
+running{tick} | request | no | running{tick} | 
+running{tick} | replies | no | running{tick} | 
+running{tick} | push | no | running{tick} | 
+running{tick} | push+request | no | running{tick} | 
+running{tick} | retarget+push | no | running{tick} | 
+running{tick} | retarget+request | no | running{tick} | 
+running{click} | request | no | running{click} | 
+running{click} | replies | no | running{click} | 
+running{click} | push | no | running{click} | 
+running{click} | push+request | no | running{click} | 
+running{click} | retarget+push | no | running{click} | 
+running{click} | retarget+request | no | running{click} | 
+running{retry} | request | no | running{retry} | 
+running{retry} | replies | no | running{retry} | 
+running{retry} | push | no | running{retry} | 
+running{retry} | push+request | no | running{retry} | 
+running{retry} | retarget+push | no | running{retry} | 
+running{retry} | retarget+request | no | running{retry} | 
+awaiting{question} q | request | yes | running{tick} | running: started by tick
+awaiting{question} q | replies | yes | running{tick} | running: started by tick
+awaiting{question} q | push | yes | running{tick} | running: started by tick
+awaiting{question} q | push+request | yes | running{tick} | running: started by tick
+awaiting{question} q | retarget+push | yes | running{tick} | running: started by tick
+awaiting{question} q | retarget+request | yes | running{tick} | running: started by tick
+awaiting{question} which table? | request | yes | running{tick} | running: started by tick
+awaiting{question} which table? | replies | yes | running{tick} | running: started by tick
+awaiting{question} which table? | push | yes | running{tick} | running: started by tick
+awaiting{question} which table? | push+request | yes | running{tick} | running: started by tick
+awaiting{question} which table? | retarget+push | yes | running{tick} | running: started by tick
+awaiting{question} which table? | retarget+request | yes | running{tick} | running: started by tick
+awaiting{approve} | request | yes | running{tick} | running: started by tick
+awaiting{approve} | replies | yes | running{tick} | running: started by tick
+awaiting{approve} | push | yes | running{tick} | running: started by tick
+awaiting{approve} | push+request | yes | running{tick} | running: started by tick
+awaiting{approve} | retarget+push | yes | running{tick} | running: started by tick
+awaiting{approve} | retarget+request | yes | running{tick} | running: started by tick
+awaiting{drafts} 3 | request | yes | running{tick} | running: started by tick
+awaiting{drafts} 3 | replies | yes | running{tick} | running: started by tick
+awaiting{drafts} 3 | push | yes | running{tick} | running: started by tick
+awaiting{drafts} 3 | push+request | yes | running{tick} | running: started by tick
+awaiting{drafts} 3 | retarget+push | yes | running{tick} | running: started by tick
+awaiting{drafts} 3 | retarget+request | yes | running{tick} | running: started by tick
+awaiting{dismissed} | request | yes | running{tick} | running: started by tick
+awaiting{dismissed} | replies | yes | running{tick} | running: started by tick
+awaiting{dismissed} | push | yes | running{tick} | running: started by tick
+awaiting{dismissed} | push+request | yes | running{tick} | running: started by tick
+awaiting{dismissed} | retarget+push | yes | running{tick} | running: started by tick
+awaiting{dismissed} | retarget+request | yes | running{tick} | running: started by tick
+held{window} | request | no | idle | 
+held{window} | replies | no | idle | 
+held{window} | push | no | idle | 
+held{window} | push+request | no | idle | 
+held{window} | retarget+push | no | idle | 
+held{window} | retarget+request | no | idle | 
+held{launch_failed} not_started | request | yes | running{tick} | running: started by tick
+held{launch_failed} not_started | replies | yes | running{tick} | running: started by tick
+held{launch_failed} not_started | push | yes | running{tick} | running: started by tick
+held{launch_failed} not_started | push+request | yes | running{tick} | running: started by tick
+held{launch_failed} not_started | retarget+push | yes | running{tick} | running: started by tick
+held{launch_failed} not_started | retarget+request | yes | running{tick} | running: started by tick
+held{launch_failed} duplicate | request | yes | running{tick} | running: started by tick
+held{launch_failed} duplicate | replies | yes | running{tick} | running: started by tick
+held{launch_failed} duplicate | push | yes | running{tick} | running: started by tick
+held{launch_failed} duplicate | push+request | yes | running{tick} | running: started by tick
+held{launch_failed} duplicate | retarget+push | yes | running{tick} | running: started by tick
+held{launch_failed} duplicate | retarget+request | yes | running{tick} | running: started by tick
+held{launch_failed} unlisted | request | yes | running{tick} | running: started by tick
+held{launch_failed} unlisted | replies | yes | running{tick} | running: started by tick
+held{launch_failed} unlisted | push | yes | running{tick} | running: started by tick
+held{launch_failed} unlisted | push+request | yes | running{tick} | running: started by tick
+held{launch_failed} unlisted | retarget+push | yes | running{tick} | running: started by tick
+held{launch_failed} unlisted | retarget+request | yes | running{tick} | running: started by tick
+held{launch_failed} unknown_roster | request | yes | running{tick} | running: started by tick
+held{launch_failed} unknown_roster | replies | yes | running{tick} | running: started by tick
+held{launch_failed} unknown_roster | push | yes | running{tick} | running: started by tick
+held{launch_failed} unknown_roster | push+request | yes | running{tick} | running: started by tick
+held{launch_failed} unknown_roster | retarget+push | yes | running{tick} | running: started by tick
+held{launch_failed} unknown_roster | retarget+request | yes | running{tick} | running: started by tick
+stuck{post_refused} | request | yes | running{tick} | running: started by tick
+stuck{post_refused} | replies | no | stuck{post_refused} | stuck: a post was refused over the limit; no more reviews on this PR until you start one again
+stuck{post_refused} | push | no | stuck{post_refused} | stuck: a post was refused over the limit; no more reviews on this PR until you start one again
+stuck{post_refused} | push+request | yes | running{tick} | running: started by tick
+stuck{post_refused} | retarget+push | no | stuck{post_refused} | stuck: a post was refused over the limit; no more reviews on this PR until you start one again
+stuck{post_refused} | retarget+request | yes | running{tick} | running: started by tick
+stuck{failed_twice} Claude stopped twice before posting its summary | request | yes | running{tick} | running: started by tick
+stuck{failed_twice} Claude stopped twice before posting its summary | replies | no | stuck{failed_twice} Claude stopped twice before posting its summary | stuck: Claude stopped twice before posting its summary
+stuck{failed_twice} Claude stopped twice before posting its summary | push | no | stuck{failed_twice} Claude stopped twice before posting its summary | stuck: Claude stopped twice before posting its summary
+stuck{failed_twice} Claude stopped twice before posting its summary | push+request | yes | running{tick} | running: started by tick
+stuck{failed_twice} Claude stopped twice before posting its summary | retarget+push | no | stuck{failed_twice} Claude stopped twice before posting its summary | stuck: Claude stopped twice before posting its summary
+stuck{failed_twice} Claude stopped twice before posting its summary | retarget+request | yes | running{tick} | running: started by tick
+stuck{failed_twice} Claude failed twice | request | yes | running{tick} | running: started by tick
+stuck{failed_twice} Claude failed twice | replies | no | stuck{failed_twice} Claude failed twice | stuck: Claude failed twice
+stuck{failed_twice} Claude failed twice | push | no | stuck{failed_twice} Claude failed twice | stuck: Claude failed twice
+stuck{failed_twice} Claude failed twice | push+request | yes | running{tick} | running: started by tick
+stuck{failed_twice} Claude failed twice | retarget+push | no | stuck{failed_twice} Claude failed twice | stuck: Claude failed twice
+stuck{failed_twice} Claude failed twice | retarget+request | yes | running{tick} | running: started by tick
+stuck{failed_twice} | request | yes | running{tick} | running: started by tick
+stuck{failed_twice} | replies | no | stuck{failed_twice} | stuck: Claude stopped; open it to see why
+stuck{failed_twice} | push | no | stuck{failed_twice} | stuck: Claude stopped; open it to see why
+stuck{failed_twice} | push+request | yes | running{tick} | running: started by tick
+stuck{failed_twice} | retarget+push | no | stuck{failed_twice} | stuck: Claude stopped; open it to see why
+stuck{failed_twice} | retarget+request | yes | running{tick} | running: started by tick
+stuck{failed_twice} Claude's transcript could not be read; open it to see how it ended | request | yes | running{tick} | running: started by tick
+stuck{failed_twice} Claude's transcript could not be read; open it to see how it ended | replies | no | stuck{failed_twice} Claude's transcript could not be read; open it to see how it ended | stuck: Claude's transcript could not be read; open it to see how it ended
+stuck{failed_twice} Claude's transcript could not be read; open it to see how it ended | push | no | stuck{failed_twice} Claude's transcript could not be read; open it to see how it ended | stuck: Claude's transcript could not be read; open it to see how it ended
+stuck{failed_twice} Claude's transcript could not be read; open it to see how it ended | push+request | yes | running{tick} | running: started by tick
+stuck{failed_twice} Claude's transcript could not be read; open it to see how it ended | retarget+push | no | stuck{failed_twice} Claude's transcript could not be read; open it to see how it ended | stuck: Claude's transcript could not be read; open it to see how it ended
+stuck{failed_twice} Claude's transcript could not be read; open it to see how it ended | retarget+request | yes | running{tick} | running: started by tick
+handled{posted} | request | yes | running{tick} | running: started by tick
+handled{posted} | replies | yes | running{tick} | running: started by tick
+handled{posted} | push | yes | running{tick} | running: started by tick
+handled{posted} | push+request | yes | running{tick} | running: started by tick
+handled{posted} | retarget+push | yes | running{tick} | running: started by tick
+handled{posted} | retarget+request | yes | running{tick} | running: started by tick
+handled{posted} capped | request | yes | running{tick} | running: started by tick
+handled{posted} capped | replies | yes | running{tick} | running: started by tick
+handled{posted} capped | push | yes | running{tick} | running: started by tick
+handled{posted} capped | push+request | yes | running{tick} | running: started by tick
+handled{posted} capped | retarget+push | yes | running{tick} | running: started by tick
+handled{posted} capped | retarget+request | yes | running{tick} | running: started by tick
+handled{nothing} | request | yes | running{tick} | running: started by tick
+handled{nothing} | replies | yes | running{tick} | running: started by tick
+handled{nothing} | push | yes | running{tick} | running: started by tick
+handled{nothing} | push+request | yes | running{tick} | running: started by tick
+handled{nothing} | retarget+push | yes | running{tick} | running: started by tick
+handled{nothing} | retarget+request | yes | running{tick} | running: started by tick
+handled{approval_stands} | request | yes | running{tick} | running: started by tick
+handled{approval_stands} | replies | yes | running{tick} | running: started by tick
+handled{approval_stands} | push | yes | running{tick} | running: started by tick
+handled{approval_stands} | push+request | yes | running{tick} | running: started by tick
+handled{approval_stands} | retarget+push | yes | running{tick} | running: started by tick
+handled{approval_stands} | retarget+request | yes | running{tick} | running: started by tick
+held{fresh_look} (stored before 2026-12-03) | request | yes | running{tick} | running: started by tick
+held{fresh_look} (stored before 2026-12-03) | replies | yes | running{tick} | running: started by tick
+held{fresh_look} (stored before 2026-12-03) | push | yes | running{tick} | running: started by tick
+held{fresh_look} (stored before 2026-12-03) | push+request | yes | running{tick} | running: started by tick
+held{fresh_look} (stored before 2026-12-03) | retarget+push | yes | running{tick} | running: started by tick
+held{fresh_look} (stored before 2026-12-03) | retarget+request | yes | running{tick} | running: started by tick

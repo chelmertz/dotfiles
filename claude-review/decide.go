@@ -72,8 +72,7 @@ type TickConfig struct {
 }
 
 const (
-	gateFreshLook = "fresh_look"
-	gatePaused    = "paused"
+	gatePaused = "paused"
 
 	// GitHub's words for a PR and a review, as tick compares them.
 	prOpen         = "open"
@@ -127,8 +126,6 @@ func unseenMention(p EllyPR, lastRound time.Time) (EllyMention, bool) {
 
 // Gate is what tick asks GitHub before running a PR again.
 type Gate interface {
-	// Descends reports whether head has from in its history.
-	Descends(pr PR, from, head string) (bool, error)
 	// Base is the PR's base branch now, and whether the PR is still open.
 	Base(pr PR) (base string, open bool, err error)
 }
@@ -218,7 +215,7 @@ func planOne(p EllyPR, cfg TickConfig, l *Ledger, g Gate, now time.Time) (Planne
 		out.Skip = skipAlreadyRan
 		return out, err == nil, err
 	}
-	open, gate, err := gateFor(pr, acc, p.HeadRefOid, cfg, l, g, now)
+	open, gate, err := gateFor(pr, cfg, l, g, now)
 	if err != nil {
 		return Planned{}, false, err
 	}
@@ -264,25 +261,22 @@ func planOwn(p EllyPR, cfg TickConfig, l *Ledger, g Gate, now time.Time) (Planne
 		return Planned{}, false, nil
 	}
 	out := Planned{PR: pr, Head: p.HeadRefOid, Trigger: OwnMention{Url: m.Url, At: m.At.UTC()}}
-	acc, accepted, err := l.Acceptance(pr)
+	_, accepted, err := l.Acceptance(pr)
 	if err != nil {
 		return Planned{}, false, err
 	}
 	if !accepted {
-		if acc, accepted, err = autoAccept(p, pr, l, g, now); err != nil || !accepted {
+		if _, accepted, err = autoAccept(p, pr, l, g, now); err != nil || !accepted {
 			return Planned{}, false, err
 		}
 	}
-	open, gate, err := gateFor(pr, acc, p.HeadRefOid, cfg, l, g, now)
+	open, gate, err := gateFor(pr, cfg, l, g, now)
 	if err != nil {
 		return Planned{}, false, err
 	}
 	if !open {
 		out.Skip = skipClosed
 		return out, true, nil
-	}
-	if gate != gatePaused {
-		gate = "" // a fresh look guards a review; this round reviews nothing
 	}
 	out.Gate = gate
 	return out, true, nil
@@ -295,8 +289,8 @@ func eligible(p EllyPR, cfg TickConfig) (PR, bool) {
 }
 
 // autoAccept accepts p as a first click would, when the user was asked on
-// it or a colleague's mention of the user is open, and it is still open: at the head and base the first look starts
-// from, which the changed-under-first-look check compares against.
+// it or a colleague's mention of the user is open, and it is still open: at
+// the head and base the first look starts from.
 func autoAccept(p EllyPR, pr PR, l *Ledger, g Gate, now time.Time) (Acceptance, bool, error) {
 	if (!p.requested() && len(p.Mentions) == 0) || p.HeadRefOid == "" {
 		return Acceptance{}, false, nil
@@ -312,19 +306,12 @@ func autoAccept(p EllyPR, pr PR, l *Ledger, g Gate, now time.Time) (Acceptance, 
 }
 
 // gateFor is what stops an owed round: a PR closed since elly's last poll
-// (open false), one that changed under its first look, or the daily cap.
-// "" lets it run.
-func gateFor(pr PR, acc Acceptance, head string, cfg TickConfig, l *Ledger, g Gate, now time.Time) (open bool, gate string, err error) {
-	base, open, err := g.Base(pr)
+// (open false), or the daily cap. "" lets it run. A force-push or a new
+// base is just a new head: every round reviews the whole PR.
+func gateFor(pr PR, cfg TickConfig, l *Ledger, g Gate, now time.Time) (open bool, gate string, err error) {
+	_, open, err = g.Base(pr)
 	if err != nil || !open {
 		return open, "", err
-	}
-	fresh, err := needsFreshLook(pr, acc, base, head, g)
-	if err != nil {
-		return true, "", err
-	}
-	if fresh {
-		return true, gateFreshLook, nil
 	}
 	n, err := l.RoundsSince(pr, now.Add(-24*time.Hour))
 	if err != nil {
@@ -334,19 +321,6 @@ func gateFor(pr PR, acc Acceptance, head string, cfg TickConfig, l *Ledger, g Ga
 		return true, gatePaused, nil
 	}
 	return true, "", nil
-}
-
-// needsFreshLook: a head that no longer contains the accepted one, or a new
-// base, is not the PR the user looked at.
-func needsFreshLook(pr PR, acc Acceptance, base, head string, g Gate) (bool, error) {
-	if base != acc.Base {
-		return true, nil
-	}
-	if head == acc.Head {
-		return false, nil
-	}
-	ok, err := g.Descends(pr, acc.Head, head)
-	return !ok, err
 }
 
 // Review is the user's latest review on a PR.

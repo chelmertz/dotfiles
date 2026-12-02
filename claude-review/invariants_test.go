@@ -18,7 +18,7 @@ func c8Events() []Event {
 			Event{Kind: evClosed}, Event{Kind: evUserApproved, Head: head},
 			Event{Kind: evClick, From: "elly"}, Event{Kind: evAbandoned, Head: head},
 			Event{Kind: evOwed, Head: head}, Event{Kind: evOwed, Head: head, Trigger: Requested{At: t0}},
-			Event{Kind: evChangedUnderFirstLook, Head: head}, Event{Kind: evPush, Head: head},
+			Event{Kind: evPush, Head: head},
 			Event{Kind: evWindowOpened}, Event{Kind: evWindowClosed, Head: head},
 			Event{Kind: evLaunchCleared, Class: launchNotStarted})
 		for _, class := range []string{launchNotStarted, launchUnlisted, launchUnknown, launchDuplicate} {

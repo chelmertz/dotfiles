@@ -219,8 +219,6 @@ func (e dyingElly) Delete(u string) error {
 // genGitHub answers for each PR on its own: open or closed, its head, the
 // user's review, and the summary review the last round posted.
 type genGitHub struct {
-	// rewritten: every head was force-pushed over the one accepted.
-	rewritten bool
 	open      map[int]bool
 	head      map[int]string
 	user      map[int]*Review
@@ -228,8 +226,7 @@ type genGitHub struct {
 	dismissed []ids.ReviewID
 }
 
-func (g *genGitHub) Descends(PR, string, string) (bool, error) { return !g.rewritten, nil }
-func (g *genGitHub) Base(pr PR) (string, bool, error)          { return "main", g.open[pr.Number], nil }
+func (g *genGitHub) Base(pr PR) (string, bool, error) { return "main", g.open[pr.Number], nil }
 func (g *genGitHub) RoundFacts(pr PR, _ Round) (RoundFacts, error) {
 	return RoundFacts{State: g.state(pr.Number), Head: g.head[pr.Number], UserReview: g.user[pr.Number], RoundReviewURL: g.summary[pr.Number]}, nil
 }
@@ -856,23 +853,6 @@ func TestDefectBRefreshSendsAStateReadBeforeItsLock(t *testing.T) {
 	}
 	if got := g.elly.put[pr.URL()].State; got != want || row.State != want {
 		t.Errorf("defect B: the PR is %s, elly shows %q and the ledger's row is %q, want %q: refresh sent the state it read before the click", describe(stored), got, row.State, want)
-	}
-}
-
-// C: hold moved a PR that changed under its first look without the PR's
-// lock, so a click holding it did not stop the move. It now takes it.
-func TestDefectCHoldMovesThePRWithoutItsLock(t *testing.T) {
-	g := newGenWorldT(t, 1)
-	pr := g.prs[0]
-	before := PRState{State: stHandled, Kind: kindPosted, Head: g.gh.head[1]}
-	if err := g.h.ledger.SetPRState(pr, before); err != nil {
-		t.Fatal(err)
-	}
-	g.gh.rewritten, g.gh.head[1] = true, g.sha() // force-pushed under the first look
-	g.locked[pr.SessionID().String()] = true     // a click holds the PR
-	g.mustTick(t)
-	if s := g.state(t, 1); s.State != before.State || s.Kind != before.Kind {
-		t.Errorf("defect C: hold moved %s to %s while a click held its lock", describe(before), describe(s))
 	}
 }
 

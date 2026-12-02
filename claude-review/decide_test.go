@@ -61,9 +61,8 @@ func TestRoundTrigger(t *testing.T) {
 }
 
 type fakeGate struct {
-	descends bool
-	base     string
-	closed   bool
+	base   string
+	closed bool
 	// closedPRs closes single PRs by number; asked counts Base calls by
 	// number when set; baseErr is GitHub not answering for that number.
 	closedPRs map[int]bool
@@ -71,7 +70,6 @@ type fakeGate struct {
 	baseErr   map[int]error
 }
 
-func (f fakeGate) Descends(PR, string, string) (bool, error) { return f.descends, nil }
 func (f fakeGate) Base(pr PR) (string, bool, error) {
 	if f.asked != nil {
 		f.asked[pr.Number]++
@@ -101,7 +99,7 @@ func TestPlanTick(t *testing.T) {
 		}
 		return notSkipped(got)
 	}
-	ok := fakeGate{descends: true, base: "main"}
+	ok := fakeGate{base: "main"}
 
 	l := openTestLedger(t)
 	if got := plan(l, ok, ellyPR(requested)); len(got) != 0 {
@@ -128,14 +126,13 @@ func TestPlanTick(t *testing.T) {
 		t.Errorf("a buried PR is not left alone: %+v", got)
 	}
 
-	if got := plan(l, fakeGate{descends: false, base: "main"}, ellyPR(requested)); len(got) != 1 || got[0].Gate != gateFreshLook {
-		t.Errorf("force-push off the accepted head: %+v", got)
-	}
-	if got := plan(l, fakeGate{descends: true, base: "release"}, ellyPR(requested)); len(got) != 1 || got[0].Gate != gateFreshLook {
+	// A new base is a new head like any other: every round reviews the
+	// whole PR, so nothing waits for a click.
+	if got := plan(l, fakeGate{base: "release"}, ellyPR(requested)); len(got) != 1 || got[0].Gate != "" {
 		t.Errorf("base changed since acceptance: %+v", got)
 	}
 	// elly lags GitHub by up to a poll: a PR merged since still looks owed.
-	if got := plan(l, fakeGate{descends: true, base: "main", closed: true}, ellyPR(requested)); len(got) != 0 {
+	if got := plan(l, fakeGate{base: "main", closed: true}, ellyPR(requested)); len(got) != 0 {
 		t.Errorf("a PR merged since elly's last poll got %+v", got)
 	}
 
@@ -307,7 +304,7 @@ func hasLink(a *Annotation, part string) bool {
 func TestPlanTickNamesWhyItLeavesAPR(t *testing.T) {
 	cfg := TickConfig{ReviewRepos: []string{"acme/*"}, User: "me", DailyCap: 3}
 	asked := ellyPR(func(p *EllyPR) { p.Asked = askedAs(askedRequested) })
-	ok := fakeGate{descends: true, base: "main"}
+	ok := fakeGate{base: "main"}
 	skipOf := func(l *Ledger, g fakeGate, p EllyPR) skip {
 		t.Helper()
 		got, err := planTick([]EllyPR{p}, cfg, l, g, t0)
@@ -326,7 +323,7 @@ func TestPlanTickNamesWhyItLeavesAPR(t *testing.T) {
 	if s := skipOf(l, ok, ellyPR(nil)); s != skipNothingOwed {
 		t.Errorf("at the accepted head, nothing asked: %q", s)
 	}
-	if s := skipOf(l, fakeGate{descends: true, base: "main", closed: true}, asked); s != skipClosed {
+	if s := skipOf(l, fakeGate{base: "main", closed: true}, asked); s != skipClosed {
 		t.Errorf("merged since elly's poll: %q", s)
 	}
 	if s := skipOf(l, ok, asked); s != "" {
@@ -423,7 +420,7 @@ func TestAutoStartAcceptsAnAskedPR(t *testing.T) {
 	} {
 		l := openTestLedger(t)
 		cfg := TickConfig{ReviewRepos: []string{"acme/widgets"}, User: "me", DailyCap: 6, AutoStart: c.auto}
-		got, err := planTick([]EllyPR{ellyPR(c.mod)}, cfg, l, fakeGate{descends: true, base: "main"}, t0)
+		got, err := planTick([]EllyPR{ellyPR(c.mod)}, cfg, l, fakeGate{base: "main"}, t0)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -777,9 +777,10 @@ claude-review alone. It holds:
    Changes made by the user's own account trigger nothing, so a round's own
    review cannot start the next round.
 4. Skip a PR GitHub reports merged or closed: elly lists it until its next
-   poll. Send a PR back to the first-look gate (no rounds, a `needs_you` row asking
-   for a fresh look) when its head no longer descends from the accepted head
-   or its base branch changed since acceptance.
+   poll. A force-push or a new base is a new head like any other: every
+   round reviews the whole PR, so nothing waits for a click.
+   `testdata/tick-matrix.txt` is what one tick does for every stored state
+   and incoming change.
 5. Skip a PR the ledger already started a round for at the same head and
    trigger, or at the same head after the PR last changed: a click answering
    a review request covers it, though elly lists the request until its next
@@ -892,7 +893,7 @@ claude-review alone. It holds:
 
 Each tick writes one journal line per PR in `review_repos` that it leaves
 alone, "leave <url>: <reason>", and "hold <url>: <note>" for a gate that
-needs the user (the daily cap, a force-push under the first look). The
+needs the user (the daily cap, the breaker). The
 reasons: never clicked, buried in elly, nothing owed, a state no owed round
 moves, a round already saw this
 update, merged or closed since elly's poll, a click holds it, its window or
@@ -1150,7 +1151,7 @@ org named like a verb cannot collide.
   terminal running `claude attach` on the PR's live background worker,
   under the PR's lock. With no worker, it opens the fork below once a
   review of the PR has ended and its stored state is settled (idle,
-  handled, stuck, held{fresh_look}, awaiting{drafts} or
+  handled, stuck, awaiting{drafts} or
   awaiting{dismissed}) with no live Approve link; held{window} is refused
   as already open, and a running, starting, question or approve state is
   refused until it settles. With no ended review it notifies that Claude
@@ -1232,7 +1233,7 @@ The links claude-review writes:
 | Approve | the checks under "Reading a round's outcome" pass | `claude-review://<owner>/<repo>/<n>/approve?at=<sha>&token=<t>` |
 | Answer | question line, blocked round; elly's row button | `claude-review://<owner>/<repo>/<n>/attach` |
 | Open Claude | every row but a question's, whose Answer is the same link; the row's button on a failed review, dismissed approval, unsent drafts, open window, paused | `claude-review://<owner>/<repo>/<n>/attach` |
-| Start again / Look again | post refused, nothing started, changed under the first look | `claude-review://<owner>/<repo>/<n>?from=elly` |
+| Start again | post refused, nothing started | `claude-review://<owner>/<repo>/<n>?from=elly` |
 | ? | every row | `claude-review://<owner>/<repo>/<n>/states`: writes the states page (every state and move, drawn from the rules `transition` runs, each state's row text from `render`, this PR's state marked) and opens it in the browser |
 | Session | any listed PR a session acted on (source `claude-session`, state `info`) | `claude-resume://<session id>` |
 
@@ -1302,7 +1303,7 @@ elly sends the notifications about PR state. claude-review sends its own
 for its clicks' results, a failed self-check, and every `needs_you` or
 `stuck` it sets ("<url> needs you: <note>", html-escaped for daemons that
 render markup): a question, a clean round with its Approve link,
-a paused PR, a PR that changed under its first look, a window or worker in
+a paused PR, a window or worker in
 the way. One notification per change of state or note, so a gate tick sees
 again every five minutes notifies once. `running` never notifies, and it
 counts as a change: a round that ends on the same `needs_you` note as the

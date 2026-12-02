@@ -567,7 +567,7 @@ func factsOf(e Event) Facts {
 			f.Trigger = e.Trigger.Kind()
 		}
 		return f
-	case evPush, evUserApproved, evChangedUnderFirstLook:
+	case evPush, evUserApproved:
 		return FactsStanding{Head: e.Head}
 	case evWindowOpened, evWindowClosed:
 		return FactsWindow{Head: e.Head}

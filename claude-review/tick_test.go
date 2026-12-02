@@ -136,7 +136,7 @@ func newTickWorld(t *testing.T) *tickWorld {
 func newTickWorldOn(l *Ledger) *tickWorld {
 	w := &tickWorld{
 		elly:    &fakeElly{login: "me", put: map[string]Annotation{}},
-		gh:      &fakeTickGitHub{fakeGate: fakeGate{descends: true, base: "main"}, state: "open", head: "h1"},
+		gh:      &fakeTickGitHub{fakeGate: fakeGate{base: "main"}, state: "open", head: "h1"},
 		live:    map[ids.SessionID]bool{},
 		blocked: map[ids.SessionID]string{},
 		msgs:    map[ids.SessionID]string{},
@@ -441,19 +441,35 @@ func TestTickRefreshDropsOnlyOnEvidence(t *testing.T) {
 	}
 }
 
-func TestTickFreshLookGateStartsNothing(t *testing.T) {
+// A PR retargeted or force-pushed since its first look gets its round:
+// the round reviews the whole PR, so nothing waits for a click.
+func TestTickStartsARoundOnARetargetedPR(t *testing.T) {
 	w := newTickWorld(t)
-	pr := w.accept(t, 42)
-	w.gh.descends = false
+	w.accept(t, 42)
+	w.gh.base = "release"
 	w.elly.prs = []EllyPR{requestedPR(42)}
 	if err := w.h.tick(); err != nil {
 		t.Fatal(err)
 	}
-	if len(w.started) != 0 {
-		t.Errorf("started %v on a force-pushed PR", w.started)
+	if len(w.started) != 1 {
+		t.Errorf("started %v on a retargeted PR", w.started)
 	}
-	if a := w.elly.put[pr.URL()]; a.State != stateNeedsYou || !strings.Contains(a.Note, "look again") {
-		t.Errorf("elly got %+v", a)
+}
+
+// A PR held for a look again before the hold was dropped (2026-12-03)
+// reads as idle, so its owed round starts.
+func TestTickStartsARoundOnALegacyFreshLookHold(t *testing.T) {
+	w := newTickWorld(t)
+	pr := w.accept(t, 42)
+	if err := w.h.ledger.SetPRState(pr, PRState{State: stHeld, Kind: kindFreshLegacy, Head: "h0"}); err != nil {
+		t.Fatal(err)
+	}
+	w.elly.prs = []EllyPR{requestedPR(42)}
+	if err := w.h.tick(); err != nil {
+		t.Fatal(err)
+	}
+	if len(w.started) != 1 {
+		t.Errorf("started %v on a PR held for a fresh look", w.started)
 	}
 }
 
@@ -1123,8 +1139,11 @@ func TestTickNotifiesEachNewNeedsYouOnce(t *testing.T) {
 	}
 	w.msgs[asked.RoundSessionID()] = "Which one?\nclaude-review: question for the user"
 	w.gh.facts = RoundFacts{State: "open", Head: "h1"}
-	gated := w.accept(t, 42)
-	w.gh.descends = false
+	paused := w.accept(t, 42)
+	if _, err := w.h.ledger.StartRound(paused, "h0", NewHead{}, t0); err != nil {
+		t.Fatal(err)
+	}
+	w.h.tcfg.DailyCap = 1
 	w.elly.prs = []EllyPR{requestedPR(42)}
 	for range 2 {
 		if err := w.h.tick(); err != nil {
@@ -1133,7 +1152,7 @@ func TestTickNotifiesEachNewNeedsYouOnce(t *testing.T) {
 	}
 	want := []string{
 		asked.URL() + " needs you: Claude has a question for you: Which one?",
-		gated.URL() + " needs you: " + w.elly.put[gated.URL()].Note,
+		paused.URL() + " needs you: " + w.elly.put[paused.URL()].Note,
 	}
 	slices.Sort(want)
 	got := slices.Sorted(slices.Values(w.notified))
@@ -1664,8 +1683,8 @@ func TestHealBreakerLatchesInsideTheWindowOnly(t *testing.T) {
 	}
 }
 
-// A paused PR is held and said; a first-look move that fails fails the hold.
-func TestHoldSaysAPauseAndFailsAFailedMove(t *testing.T) {
+// A paused PR is held and said.
+func TestHoldSaysAPause(t *testing.T) {
 	w := newTickWorld(t)
 	held := map[string]Hold{}
 	p := Planned{PR: widgetsPR, Head: "h1", Trigger: Requested{At: t0}, Gate: gatePaused}
@@ -1674,11 +1693,6 @@ func TestHoldSaysAPauseAndFailsAFailedMove(t *testing.T) {
 	}
 	if !strings.Contains(w.out.String(), "hold "+widgetsPR.URL()+": ") {
 		t.Errorf("out %q", w.out)
-	}
-	w.h.lock = closingLock(w)
-	p.Gate = gateFreshLook
-	if _, err := w.h.hold(p, held); err == nil {
-		t.Error("a first-look move that failed read as held")
 	}
 }
 

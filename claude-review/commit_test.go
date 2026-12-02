@@ -247,7 +247,7 @@ func TestFactsVariantsCarryTheirSourcesEvents(t *testing.T) {
 	carries := map[string][]EventKind{
 		"round":    {evEnded, evBlocked, evResumed},
 		"owed":     {evOwed},
-		"standing": {evPush, evUserApproved, evChangedUnderFirstLook},
+		"standing": {evPush, evUserApproved},
 		"window":   {evWindowOpened, evWindowClosed},
 		"roster":   {evLaunchCleared},
 		"launch":   {evLaunched, evFailedToStart},

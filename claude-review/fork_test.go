@@ -185,7 +185,6 @@ func TestOpenClaudeGateByState(t *testing.T) {
 		{PRState{State: stIdle}, false, true, ""},
 		{PRState{State: stHandled, Kind: kindPosted}, false, true, ""},
 		{PRState{State: stStuck, Kind: kindFailed}, false, true, ""},
-		{PRState{State: stHeld, Kind: kindFresh}, false, true, ""},
 		{PRState{State: stAwaiting, Kind: kindDrafts}, false, true, ""},
 		{PRState{State: stAwaiting, Kind: kindDismiss}, false, true, ""},
 		{PRState{State: stHandled, Kind: kindNothing}, true, false, "Approve"},

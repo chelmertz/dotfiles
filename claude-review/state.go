@@ -41,14 +41,16 @@ const (
 	kindApprove  = "approve"
 	kindDrafts   = "drafts"
 	kindDismiss  = "dismissed"
-	kindFresh    = "fresh_look"
-	kindWindow   = "window"
-	kindLaunch   = "launch_failed"
-	kindRefused  = "post_refused"
-	kindFailed   = "failed_twice"
-	kindPosted   = "posted"
-	kindNothing  = "nothing"
-	kindApproved = "approval_stands"
+	// kindFreshLegacy: held for a look again after a force-push or a new
+	// base, until 2026-12-03; a stored one reads as idle.
+	kindFreshLegacy = "fresh_look"
+	kindWindow      = "window"
+	kindLaunch      = "launch_failed"
+	kindRefused     = "post_refused"
+	kindFailed      = "failed_twice"
+	kindPosted      = "posted"
+	kindNothing     = "nothing"
+	kindApproved    = "approval_stands"
 )
 
 type stateKey struct {
@@ -62,7 +64,7 @@ var allStates = []stateKey{
 	{stStarting, kindClick},
 	{stRunning, kindTick}, {stRunning, kindClick}, {stRunning, kindRetry},
 	{stAwaiting, kindQuestion}, {stAwaiting, kindApprove}, {stAwaiting, kindDrafts}, {stAwaiting, kindDismiss},
-	{stHeld, kindFresh}, {stHeld, kindWindow}, {stHeld, kindLaunch},
+	{stHeld, kindWindow}, {stHeld, kindLaunch},
 	{stStuck, kindRefused}, {stStuck, kindFailed},
 	{stHandled, kindPosted}, {stHandled, kindNothing}, {stHandled, kindApproved},
 }
@@ -126,17 +128,14 @@ const (
 	evFailedToStart EventKind = "failed_to_start"
 	// evAbandoned: a click gave up before any launch; back to the state
 	// before.
-	evAbandoned EventKind = "abandoned"
-	// evChangedUnderFirstLook: an owed review found the PR force-pushed or
-	// rebased under its first look; it waits for a click.
-	evChangedUnderFirstLook EventKind = "changed_under_first_look"
-	evOwed                  EventKind = "owed"
-	evPush                  EventKind = "push"
-	evBlocked               EventKind = "blocked"
-	evResumed               EventKind = "resumed"
-	evEnded                 EventKind = "ended"
-	evWindowOpened          EventKind = "window_opened"
-	evWindowClosed          EventKind = "window_closed"
+	evAbandoned    EventKind = "abandoned"
+	evOwed         EventKind = "owed"
+	evPush         EventKind = "push"
+	evBlocked      EventKind = "blocked"
+	evResumed      EventKind = "resumed"
+	evEnded        EventKind = "ended"
+	evWindowOpened EventKind = "window_opened"
+	evWindowClosed EventKind = "window_closed"
 	// evLaunchCleared: tick found no worker and no unread round for a launch
 	// whose worker may have been alive.
 	evLaunchCleared EventKind = "launch_cleared"
@@ -386,9 +385,6 @@ var rules = []rule{
 	{from: inKind(stHeld, kindLaunch), event: evFailedToStart, when: launchFrom, to: to(stHeld, kindLaunch)},
 	{from: in(stStarting), event: evAbandoned, to: toPrev},
 	{from: in(stStuck), event: evOwed, when: rerequested, to: to(stRunning, kindTick)},
-	// Its own event, so no owed launch depends on rule order to not fire.
-	{from: inKind(stAwaiting, kindQuestion), event: evChangedUnderFirstLook, to: to(stHeld, kindFresh), effects: []Effect{efStopWorkers, efRoundsRead}},
-	{from: in(stIdle, stHandled, stAwaiting), event: evChangedUnderFirstLook, to: to(stHeld, kindFresh)},
 	{from: in(stIdle, stHandled, stAwaiting), event: evOwed, to: to(stRunning, kindTick)},
 	{from: inKind(stHeld, kindLaunch), event: evOwed, when: deadLaunch, to: to(stRunning, kindTick)},
 	{from: inKind(stHeld, kindLaunch), event: evEnded, when: aliveRetry, to: toDecided},
@@ -669,7 +665,6 @@ func (AwaitingQuestion) yieldsToMention() bool     { return false }
 func (AwaitingApprove) yieldsToMention() bool      { return true }
 func (AwaitingDrafts) yieldsToMention() bool       { return false }
 func (AwaitingDismissed) yieldsToMention() bool    { return false }
-func (HeldFresh) yieldsToMention() bool            { return false }
 func (HeldWindow) yieldsToMention() bool           { return false }
 func (HeldLaunchDead) yieldsToMention() bool       { return false }
 func (HeldLaunchMaybeAlive) yieldsToMention() bool { return false }
@@ -725,11 +720,6 @@ func (AwaitingDismissed) row(pr PR, _ Typed, v View) Annotation {
 		return needsYou(noteDismissing, primary(attachLink(pr)))
 	}
 	return needsYou(noteDismissed, primary(attachLink(pr)))
-}
-
-func (HeldFresh) row(pr PR, _ Typed, _ View) Annotation {
-	return needsYou("the PR changed under its first look (force-push or new base); click claude review to look again",
-		primary(Link{Label: "Look again", URL: startAgainLink(pr).URL, Action: actionStart}), attachLink(pr))
 }
 
 func (HeldWindow) row(pr PR, _ Typed, _ View) Annotation {

@@ -150,7 +150,7 @@ func openFork(d Deps, cfg Config, lk prlock.Locked, pr PR) int {
 // and no Approve the fork would run beside.
 var forkOpenStates = map[stateKey]bool{
 	{stIdle, ""}: true, {stHandled, ""}: true, {stStuck, ""}: true,
-	{stHeld, kindFresh}: true, {stAwaiting, kindDrafts}: true, {stAwaiting, kindDismiss}: true,
+	{stAwaiting, kindDrafts}: true, {stAwaiting, kindDismiss}: true,
 }
 
 // forkGate decides from the ledger, never the link, whether pr may be

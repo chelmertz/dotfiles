@@ -45,7 +45,6 @@ type (
 	AwaitingDrafts    struct{ Count int }
 	AwaitingDismissed struct{}
 
-	HeldFresh  struct{}
 	HeldWindow struct{}
 	// HeldLaunchDead: nothing started (Class launchNotStarted or
 	// launchDuplicate, whose workers were stopped).
@@ -83,7 +82,6 @@ func (AwaitingQuestion) key() stateKey     { return stateKey{stAwaiting, kindQue
 func (AwaitingApprove) key() stateKey      { return stateKey{stAwaiting, kindApprove} }
 func (AwaitingDrafts) key() stateKey       { return stateKey{stAwaiting, kindDrafts} }
 func (AwaitingDismissed) key() stateKey    { return stateKey{stAwaiting, kindDismiss} }
-func (HeldFresh) key() stateKey            { return stateKey{stHeld, kindFresh} }
 func (HeldWindow) key() stateKey           { return stateKey{stHeld, kindWindow} }
 func (HeldLaunchDead) key() stateKey       { return stateKey{stHeld, kindLaunch} }
 func (HeldLaunchMaybeAlive) key() stateKey { return stateKey{stHeld, kindLaunch} }
@@ -100,7 +98,6 @@ func (AwaitingQuestion) sealed()     {}
 func (AwaitingApprove) sealed()      {}
 func (AwaitingDrafts) sealed()       {}
 func (AwaitingDismissed) sealed()    {}
-func (HeldFresh) sealed()            {}
 func (HeldWindow) sealed()           {}
 func (HeldLaunchDead) sealed()       {}
 func (HeldLaunchMaybeAlive) sealed() {}
@@ -139,7 +136,7 @@ func typed(s PRState) Typed {
 var plain = map[stateKey]Variant{
 	{stIdle, ""}: Idle{}, {stGoneLegacy, ""}: Idle{},
 	{stAwaiting, kindApprove}: AwaitingApprove{}, {stAwaiting, kindDismiss}: AwaitingDismissed{},
-	{stHeld, kindFresh}: HeldFresh{}, {stHeld, kindWindow}: HeldWindow{},
+	{stHeld, kindFreshLegacy}: Idle{}, {stHeld, kindWindow}: HeldWindow{},
 	{stStuck, kindRefused}:   StuckRefused{},
 	{stHandled, kindNothing}: HandledNothing{}, {stHandled, kindApproved}: HandledApproved{},
 }
@@ -187,7 +184,7 @@ func untyped(t Typed) PRState {
 	switch v := t.V.(type) {
 	case Running:
 		s.Round = v.Round
-	case Idle, AwaitingApprove, AwaitingDismissed, HeldFresh, HeldWindow, StuckRefused, HandledNothing, HandledApproved:
+	case Idle, AwaitingApprove, AwaitingDismissed, HeldWindow, StuckRefused, HandledNothing, HandledApproved:
 		// The pair alone says it all.
 	case Starting:
 		s.Detail = v.From
