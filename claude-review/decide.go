@@ -17,7 +17,8 @@ type EllyPR struct {
 	HeadRefOid  string
 	LastUpdated time.Time
 	// Asked is elly's one word on whether the user owes the PR a review,
-	// askedRequested or askedNotAsked: by name or through a team, never on
+	// askedRequested or askedNotAsked: by name, through a team or by
+	// assignment, never on
 	// the user's own PR, resolved by elly when its request search fails.
 	// nil is an elly that does not send it (older, or rolled back).
 	Asked             *string
