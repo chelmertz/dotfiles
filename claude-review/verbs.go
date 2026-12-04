@@ -6,8 +6,10 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/chelmertz/dotfiles/claude-review/ids"
+	"github.com/chelmertz/dotfiles/claude-review/prlock"
 )
 
 // verbLink is a claude-review:// link with a verb, as tick writes them into
@@ -45,7 +47,7 @@ func ParseVerb(s string) (PR, string, url.Values, bool) {
 func runVerb(d Deps, cfg Config, pr PR, verb string, q url.Values) int {
 	switch verb {
 	case verbApprove:
-		return approveWithToken(d, pr, q.Get("at"), q.Get("token"))
+		return approveWithToken(d, cfg, pr, q.Get("at"), q.Get("token"))
 	case verbStates:
 		return runStates([]string{pr.URL()}, d, true)
 	case verbAttach:
@@ -55,16 +57,16 @@ func runVerb(d Deps, cfg Config, pr PR, verb string, q url.Values) int {
 	}
 }
 
-func approveWithToken(d Deps, pr PR, at, token string) int {
+func approveWithToken(d Deps, cfg Config, pr PR, at, token string) int {
 	tok, err := ids.ParseToken(token)
 	if err != nil {
 		return fail(d, notIssued(pr))
 	}
-	unlock, err := approveGuard(d, pr)
+	lk, err := approveGuard(d, pr)
 	if err != nil {
 		return fail(d, err)
 	}
-	defer unlock()
+	defer lk.Unlock()
 	l, err := OpenLedger(LedgerPath(d.StateDir))
 	if err != nil {
 		return fail(d, err)
@@ -94,26 +96,48 @@ func approveWithToken(d Deps, pr PR, at, token string) int {
 	if code != 0 {
 		return fail(d, fmt.Errorf("claude-review: approving %s failed; see the session", pr.URL()))
 	}
+	settleApproved(d, cfg, lk, pr, at)
 	tell(d, fmt.Sprintf("%s approved at %.9s", pr.URL(), at))
 	return 0
+}
+
+// settleApproved makes the move tick makes once GitHub shows the approval
+// (onGitHub), so elly drops the spent Approve now rather than after its
+// next poll and the tick after it. A failure here is only said: the
+// approval stands and tick still makes the move.
+func settleApproved(d Deps, cfg Config, lk prlock.Locked, pr PR, head string) {
+	say := func(err error) {
+		if err != nil {
+			fmt.Fprintf(d.Stderr, "claude-review: %s: approved, but the row stays until the next tick: %v\n", pr.URL(), err)
+		}
+	}
+	l, err := OpenLedger(LedgerPath(d.StateDir))
+	if err != nil {
+		say(err)
+		return
+	}
+	defer func() { _ = l.Close() }()
+	h := tickHost{ledger: l, elly: Elly{Base: cfg.EllyURL, TokenFile: ellyTokenFile(d.RuntimeDir)}, sess: d.Sessions, now: time.Now, say: say, origin: originLink}
+	_, err = h.move(lk, pr, Event{Kind: evUserApproved, Head: head})
+	say(err)
 }
 
 // approveGuard takes pr's lock and refuses while a dismissal of the user's
 // approval is pending: approving then would undo it. Under the lock, tick
 // cannot record a dismissal between this check and the approval.
-func approveGuard(d Deps, pr PR) (unlock func(), err error) {
+func approveGuard(d Deps, pr PR) (prlock.Locked, error) {
 	lk, err := lockPR(pr, d.Lock)
-	unlock = lk.Unlock
+	unlock := lk.Unlock
 	if errors.Is(err, errLocked) {
-		return nil, fmt.Errorf("claude-review: %s is busy; try again in a moment", pr.URL())
+		return prlock.Locked{}, fmt.Errorf("claude-review: %s is busy; try again in a moment", pr.URL())
 	}
 	if err != nil {
-		return nil, fmt.Errorf("claude-review: locking %s: %w", pr.URL(), err)
+		return prlock.Locked{}, fmt.Errorf("claude-review: locking %s: %w", pr.URL(), err)
 	}
 	l, err := OpenLedger(LedgerPath(d.StateDir))
 	if err != nil {
 		unlock()
-		return nil, err
+		return prlock.Locked{}, err
 	}
 	pending, err := l.DismissalPending(pr)
 	_ = l.Close()
@@ -122,15 +146,21 @@ func approveGuard(d Deps, pr PR) (unlock func(), err error) {
 	}
 	if err != nil {
 		unlock()
-		return nil, err
+		return prlock.Locked{}, err
 	}
-	return unlock, nil
+	return lk, nil
 }
 
 // runApproveCmd is the typed approve: the same guard as a link, no token,
 // and its outcome logged as the link's is.
 func runApproveCmd(args []string, d Deps) int {
-	return runApproveGuarded(args, d.Gh, d.Stdout, d.Stderr, func(pr PR) (func(), error) { return approveGuard(d, pr) },
+	return runApproveGuarded(args, d.Gh, d.Stdout, d.Stderr, func(pr PR) (func(), error) {
+		lk, err := approveGuard(d, pr)
+		if err != nil {
+			return nil, err
+		}
+		return lk.Unlock, nil
+	},
 		func(pr PR, at, outcome string) error { return logApproval(d, pr, at, originVerb, outcome) })
 }
 

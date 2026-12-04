@@ -39,8 +39,9 @@ func (l *Ledger) LogApproval(pr PR, head, origin, outcome string, at time.Time) 
 	}
 	f := FactsApprove{Head: head, Origin: origin, Outcome: outcome}
 	// The event column names the approval by its facts kind. It is no
-	// transition event: tick learns of the approval from GitHub
-	// (evUserApproved).
+	// transition event: the move is evUserApproved, made by an Approve
+	// link once this is logged (settleApproved) and by tick on seeing the
+	// approval on GitHub.
 	state, errState := json.Marshal(logState(s))
 	event, errEvent := json.Marshal(loggedEvent{Kind: EventKind(f.factsKind()), Head: head})
 	facts, errFacts := json.Marshal(f)

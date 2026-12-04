@@ -188,3 +188,46 @@ func TestStatsDaysBound(t *testing.T) {
 		t.Errorf("-days 0: exit %d", code)
 	}
 }
+
+// An Approve click moves the PR as tick does on seeing the approval, so
+// elly drops the spent Approve at once instead of showing it until elly's
+// next poll and the tick after it.
+func TestApproveVerbDropsTheRowAtOnce(t *testing.T) {
+	h, fs := clickHost(t, true)
+	ellyRecorder(t, h, fs)
+	l, err := OpenLedger(LedgerPath(h.d.StateDir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := l.SetPRState(widgetsPR, PRState{State: stAwaiting, Kind: kindApprove, Head: sha, Since: t0}); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.SetAnnotation(widgetsPR, Annotation{State: stateNeedsYou, Note: "LGTM"}); err != nil {
+		t.Fatal(err)
+	}
+	tok, err := l.MintToken(widgetsPR, sha)
+	_ = l.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.d.Gh = func(args ...string) (string, error) {
+		if strings.Contains(strings.Join(args, " "), "-X POST") {
+			return `{"html_url":"approved"}`, nil
+		}
+		return "open " + sha, nil
+	}
+	if code := run([]string{"claude-review://acme/widgets/42/approve?at=" + sha + "&token=" + tok.String()}, h.d); code != 0 {
+		t.Fatalf("exit %d: %s", code, h.stderr)
+	}
+	l, err = OpenLedger(LedgerPath(h.d.StateDir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = l.Close() }()
+	if s, _, err := l.PRState(widgetsPR); err != nil || s.State != stIdle {
+		t.Errorf("state after the approve: %+v %v", s, err)
+	}
+	if !slices.Contains(fs.events, "DELETE") {
+		t.Errorf("elly heard %q, want the row deleted: %s", fs.events, h.stderr)
+	}
+}
