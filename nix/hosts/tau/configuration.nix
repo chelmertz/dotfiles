@@ -72,18 +72,15 @@
   # 13G free. Priority 5 beats the swapfile's -2, so it is only the overflow.
   zramSwap.enable = true;
 
-  # nixos-hardware's laptop module turns TLP on, and TLP's built-in default is
-  # PLATFORM_PROFILE_ON_AC=performance. USB-C power from the monitor counts as
-  # AC, so tau ran the firmware's performance profile all day and every short
-  # spike (a Slack burst, a nix eval) spun the fan up. balanced still boosts to
-  # full clock on demand; it only caps sustained power. Untested for gaming: if
-  # Borderlands 2 drops frames, `echo performance | sudo tee
-  # /sys/firmware/acpi/platform_profile` for the session. Measured 2026-10-14
-  # under performance: 3.87 GHz on cpu0 and 71-73 C at ~3% average CPU load,
-  # with no single process above a 3% lifetime average. The monitor offers
-  # 94 W (20 V x 4.7 A) over USB-PD, against the laptop's 65 W charger, so
-  # power was never the limit.
-  services.tlp.settings.PLATFORM_PROFILE_ON_AC = "balanced";
+  # The firmware's balanced profile caps sustained package power (PL1,
+  # intel-rapl-mmio:0 long_term) at 10 W, and the Meteor Lake iGPU shares that
+  # budget: on 2026-12-04 it held the GPU at 450-500 MHz, below its 800 MHz
+  # floor, with throttle_reason_pl1 set, and typing in ghostty lagged.
+  # performance sets PL1 to 40 W and typing was smooth all afternoon. The
+  # firmware still drops PL1 to 12 W near 90 C. performance was dropped once,
+  # on 2026-10-14, because short spikes spun the fan up; this is a trial of
+  # living with that. USB-C power from the monitor counts as AC.
+  services.tlp.settings.PLATFORM_PROFILE_ON_AC = "performance";
 
   # nixpkgs enables systemd-oomd by default, but the service monitors nothing
   # until a slice sets ManagedOOMMemoryPressure=kill, and none did. That is why
