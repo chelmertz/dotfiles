@@ -10,13 +10,21 @@
 #
 # `focus` exits non-zero when no window matches, and con_id=__focused__ limits
 # the match to the focused window, so the first call asks "is it focused?".
+# i3 applies window criteria only to containers holding a window, so on an
+# empty workspace con_id=__focused__ matches the workspace itself whatever
+# CRITERIA says; the tree check rules that case out first.
 
 name=$1 criteria=$2
 shift 2
 # a leading underscore hides the mark from window titles
 mark="_return_$name"
 
-if i3-msg -q "[con_id=\"__focused__\" $criteria] focus" 2>/dev/null; then
+focused_is_window() {
+	jq -e 'first(.. | objects | select(.focused == true)) | .window != null' >/dev/null
+}
+
+if i3-msg -t get_tree | focused_is_window &&
+	i3-msg -q "[con_id=\"__focused__\" $criteria] focus" 2>/dev/null; then
 	i3-msg -q "[con_mark=\"^$mark\$\"] focus"
 	exit 0
 fi
