@@ -342,14 +342,13 @@ func TestPlanTickNamesWhyItLeavesAPR(t *testing.T) {
 }
 
 // elly's button on a needs_you row is its Primary link, with that link's
-// label: on a question it must answer it.
-func TestDecideAQuestionLeadsWithAnswer(t *testing.T) {
+// label: on a question it opens Claude, under the name every row gives
+// that link ("Answer" did not say where the click goes, 2026-12-05).
+func TestDecideAQuestionLeadsWithOpenClaude(t *testing.T) {
 	q := decide(Round{Head: sha}, Outcome{Kind: OutcomeQuestion, Question: "rows?"}, RoundFacts{State: prOpen, Head: sha}, widgetsPR)
-	if a := row(q); a == nil || len(a.Links) == 0 || a.Links[0] != primary(answerLink(widgetsPR)) {
+	want := Link{Label: "Open Claude", URL: "claude-review://acme/widgets/42/attach", Action: actionOpen, Primary: true}
+	if a := row(q); a == nil || len(a.Links) == 0 || a.Links[0] != want {
 		t.Errorf("question links %+v", a)
-	}
-	if l := answerLink(widgetsPR); l.Label != "Answer" || l.URL != "claude-review://acme/widgets/42/attach" {
-		t.Errorf("answer link %+v", l)
 	}
 }
 

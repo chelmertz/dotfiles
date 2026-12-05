@@ -191,7 +191,7 @@ func TestOpenClaudeGateByState(t *testing.T) {
 		{PRState{State: stHeld, Kind: kindWindow}, false, false, "already open in a window"},
 		{PRState{State: stRunning}, false, false, ""},
 		{PRState{State: stStarting}, false, false, ""},
-		{PRState{State: stAwaiting, Kind: kindQuestion}, false, false, ""},
+		{PRState{State: stAwaiting, Kind: kindQuestion}, false, true, ""},
 		{PRState{State: stAwaiting, Kind: kindApprove}, true, false, ""},
 	}
 	for _, c := range cases {
@@ -207,6 +207,31 @@ func TestOpenClaudeGateByState(t *testing.T) {
 				t.Errorf("refusal: exit %d, %q lacks %q", code, h.stderr, c.reason)
 			}
 		})
+	}
+}
+
+// A question whose worker is gone (the round stays unread while it waits)
+// is answered in a fork of that round: Answer must not refuse it as a PR
+// Claude has not looked at, which left the row a dead end (2026-12-05).
+func TestOpenClaudeForksAQuestionWhoseWorkerIsGone(t *testing.T) {
+	h, _ := clickHost(t, true)
+	l := h.ledger(t)
+	if err := l.Accept(widgetsPR, sha, "base", time.Now().Add(-2*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	id, err := l.StartRound(widgetsPR, sha, NewHead{}, time.Now().Add(-time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := l.SetPRState(widgetsPR, PRState{State: stAwaiting, Kind: kindQuestion, Head: sha, Round: id}); err != nil {
+		t.Fatal(err)
+	}
+	if code := run([]string{"claude-review://acme/widgets/42/attach"}, h.d); code != 0 || len(h.scripts) == 0 {
+		t.Fatalf("no fork: exit %d, notified %q, stderr %q", code, notified(h), h.stderr)
+	}
+	script := strings.Join(mapValues(h.scripts), "\n")
+	if !strings.Contains(script, "--fork-session") || !strings.Contains(script, widgetsPR.RoundSessionID().String()) {
+		t.Errorf("not a fork of the question's round: %q", script)
 	}
 }
 

@@ -693,7 +693,7 @@ func (x Running) row(pr PR, t Typed, _ View) Annotation {
 }
 
 func (x AwaitingQuestion) row(pr PR, _ Typed, _ View) Annotation {
-	return needsYou(questionNote(Outcome{Question: x.Text}), primary(answerLink(pr)))
+	return needsYou(questionNote(Outcome{Question: x.Text}), primary(attachLink(pr)))
 }
 
 // An Approve without a token is one wantToken withholds (viewFor): the

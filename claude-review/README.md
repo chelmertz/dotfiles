@@ -657,7 +657,7 @@ flowchart LR
     gh -- what the round posted --> tick
     tick -- dismiss own approval --> gh
     elly -- inbox, count, notifications --> user
-    user -- clicks Approve, Answer, Open Claude --> tick
+    user -- clicks Approve, Open Claude --> tick
 ```
 
 Only claude-review writes to GitHub: review comments unattended, approvals
@@ -850,7 +850,7 @@ claude-review alone. It holds:
      before clicks went background hold the PR's window session, a
      different id, and no longer hold rounds back.
 7. A round whose job is `blocked` (waiting on the user, in practice a
-   question its job's `needs` names) gets the question line's row: Answer,
+   question its job's `needs` names) gets the question line's row: Open Claude,
    the job's words as the question, and no
    retry, which would resume on top of the waiting worker. The round stays
    unread, so a worker the user answered in the session shows `running`
@@ -878,7 +878,7 @@ claude-review alone. It holds:
    and the reply is seen again next tick. elly cannot report this reply,
    since rounds post as the user. Any other post on the PR leaves the
    question; a round that posted no comment can only be answered in the
-   session (Answer), or dropped by a push. A PR missing from one elly read is
+   session (Open Claude), or dropped by a push. A PR missing from one elly read is
    not evidence; its annotation expires instead.
 10. Offer Start on elly's row for a review asked of the user by name (or a
    re-review) in `review_repos` that only a click would start: not accepted,
@@ -983,8 +983,9 @@ outstanding" without an approval as unclear.
   also sends a desktop notification, "<url> needs you: LGTM at <sha>;
   approve it if you agree": approving stays the user's click on the link,
   which elly shows as the row's Approve button.
-- **Question line**: `needs_you` with an Answer link. Answer opens
-  the session (attach) and is the row's Primary link, which elly makes its
+- **Question line**: `needs_you` with an Open Claude link. It opens
+  the session (attach), or a fork of the round once its worker is gone,
+  and is the row's Primary link, which elly makes its
   button under that link's label. The note
   carries the question: "Claude has a question for you: <text>", where
   the text is the last paragraph before the question line, on one line,
@@ -1231,8 +1232,7 @@ The links claude-review writes:
 | Link | When | URL |
 | --- | --- | --- |
 | Approve | the checks under "Reading a round's outcome" pass | `claude-review://<owner>/<repo>/<n>/approve?at=<sha>&token=<t>` |
-| Answer | question line, blocked round; elly's row button | `claude-review://<owner>/<repo>/<n>/attach` |
-| Open Claude | every row but a question's, whose Answer is the same link; the row's button on a failed review, dismissed approval, unsent drafts, open window, paused | `claude-review://<owner>/<repo>/<n>/attach` |
+| Open Claude | every row; the row's button on a question, a failed review, dismissed approval, unsent drafts, open window, paused. Attaches to the round's worker, or forks the round once no worker holds it | `claude-review://<owner>/<repo>/<n>/attach` |
 | Start again | post refused, nothing started | `claude-review://<owner>/<repo>/<n>?from=elly` |
 | ? | every row | `claude-review://<owner>/<repo>/<n>/states`: writes the states page (every state and move, drawn from the rules `transition` runs, each state's row text from `render`, this PR's state marked) and opens it in the browser |
 | Session | any listed PR a session acted on (source `claude-session`, state `info`) | `claude-resume://<session id>` |

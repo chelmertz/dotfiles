@@ -92,8 +92,9 @@ func ForkArgs(pr PR, session, forkID ids.SessionID, remote string, skillRules []
 
 // openFork opens the fork, under the PR's lock lk the caller holds. A link can
 // come from anywhere a click can, so the ledger decides, not the link: the
-// PR is in the review repos, a review of it has ended (so its session
-// exists), and nothing is working on it.
+// PR is in the review repos, a review of it has ended or asked the user
+// something (so its session exists), and nothing is working on it. attach
+// calls it only once the roster holds no worker for the round's session.
 func openFork(d Deps, cfg Config, lk prlock.Locked, pr PR) int {
 	if !repoAllowed(pr.Owner, pr.Repo, cfg.ReviewRepos) {
 		return fail(d, fmt.Errorf("claude-review: %s is not in review_repos", pr.URL()))
@@ -146,24 +147,21 @@ func openFork(d Deps, cfg Config, lk prlock.Locked, pr PR) int {
 }
 
 // forkOpenStates are the stored states Open Claude may fork from: no
-// worker that may still be alive (running, starting, a blocked question)
-// and no Approve the fork would run beside.
+// worker that may still be alive (running, starting) and no Approve the
+// fork would run beside. A question is one: its worker waits on the user,
+// and attach reaches the fork only when the roster no longer holds it.
 var forkOpenStates = map[stateKey]bool{
 	{stIdle, ""}: true, {stHandled, ""}: true, {stStuck, ""}: true,
 	{stAwaiting, kindDrafts}: true, {stAwaiting, kindDismiss}: true,
+	{stAwaiting, kindQuestion}: true,
 }
 
 // forkGate decides from the ledger, never the link, whether pr may be
-// forked. ended is false when no review of it has ended, so its session
-// may not exist; err refuses.
+// forked. ended is false when no review of it has ended or asked the user
+// something, so its session may not exist; err refuses. A question's round
+// stays unread while it waits, so the question itself shows the session.
 func forkGate(l *Ledger, pr PR) (ended bool, err error) {
-	if _, ok, err := l.Acceptance(pr); err != nil || !ok {
-		return false, err
-	}
-	if _, _, ok, err := l.LastSettled(pr); err != nil || !ok {
-		return false, err
-	}
-	s, ok, err := l.PRState(pr)
+	s, ok, err := forkSession(l, pr)
 	if err != nil || !ok {
 		return false, err
 	}
@@ -180,6 +178,23 @@ func forkGate(l *Ledger, pr PR) (ended bool, err error) {
 		return true, err
 	}
 	return true, nil
+}
+
+// forkSession is pr's stored state, ok once pr's round session exists: the
+// PR was accepted and a round of it ended or asked the user something.
+func forkSession(l *Ledger, pr PR) (s PRState, ok bool, err error) {
+	if _, ok, err := l.Acceptance(pr); err != nil || !ok {
+		return PRState{}, false, err
+	}
+	s, ok, err = l.PRState(pr)
+	if err != nil || !ok {
+		return PRState{}, false, err
+	}
+	if s.State == stAwaiting && s.Kind == kindQuestion {
+		return s, true, nil
+	}
+	_, _, settled, err := l.LastSettled(pr)
+	return s, settled, err
 }
 
 func stateName(s PRState) string {
