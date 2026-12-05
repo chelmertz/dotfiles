@@ -1736,3 +1736,27 @@ func TestClosingAPRStopsEveryWorker(t *testing.T) {
 		t.Errorf("%d stops journaled, want 2: %q", n, w.out)
 	}
 }
+
+// An owed round that finds no free slot is claude-review's to start on a
+// later tick, so its row hands the PR over and says it is queued: without
+// one the PR reads as a review waiting on the user while tick holds it.
+func TestTickShowsAQueuedPRAsHandedOver(t *testing.T) {
+	w := newTickWorld(t)
+	w.h.tcfg.MaxRunning = 1
+	for n := 1; n <= 2; n++ {
+		w.accept(t, n)
+		w.elly.prs = append(w.elly.prs, requestedPR(n))
+	}
+	if err := w.h.tick(); err != nil {
+		t.Fatal(err)
+	}
+	a := w.elly.put[PR{Owner: "acme", Repo: "widgets", Number: 2}.URL()]
+	if a.State != stateRunning || !a.Handover || !strings.HasPrefix(a.Note, "queued:") {
+		t.Errorf("queued PR's row: %+v", a)
+	}
+	for _, l := range a.Links {
+		if l.Primary {
+			t.Errorf("a queued row offers a primary link: %+v", l)
+		}
+	}
+}

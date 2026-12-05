@@ -162,12 +162,18 @@ func TestRenderPrimaryLinks(t *testing.T) {
 // stays visible under the daily cap. Every state crossed with every hold.
 func TestRenderPaused(t *testing.T) {
 	pr := PR{Owner: "o", Repo: "r", Number: 1}
-	holds := []Hold{holdFor(true, ""), holdFor(false, breakerDuplicate+"x"), holdFor(true, breakerCap+"x"), holdFor(false, "old text")}
+	holds := []Hold{holdFor(true, ""), holdFor(false, breakerDuplicate+"x"), holdFor(true, breakerCap+"x"), holdFor(false, "old text"), {kind: holdQueued}}
 	for _, k := range allStates {
 		s := PRState{State: k.State, Kind: k.Kind, Head: "h1"}
 		bare := render(pr, s, View{})
 		for _, h := range holds {
 			a := render(pr, s, View{Hold: h})
+			if (k.State == stIdle || k.State == stHandled) && h.queued() {
+				if a.State != stateRunning || !a.Handover || a.Note != h.note() || len(a.Links) != 1 || a.Links[0] != statesLink(pr) {
+					t.Errorf("%s{%s} queued: %+v", k.State, k.Kind, a)
+				}
+				continue
+			}
 			if k.State == stIdle || k.State == stHandled {
 				if a.State != stateNeedsYou || a.Note != h.note() || len(a.Links) != 2 || !a.Links[0].Primary || a.Links[1] != statesLink(pr) {
 					t.Errorf("%s{%s} under %+v: %+v", k.State, k.Kind, h, a)

@@ -36,7 +36,7 @@ func rowsFixture() rowRules {
 	}
 	for _, v := range allVariants {
 		s := untyped(Typed{V: v, Head: "0123456789abcdef0123456789abcdef01234567"})
-		for _, view := range []View{{}, {Hold: holdFor(true, "")}, {Hold: holdFor(false, breakerDuplicate)}, {Dismissing: true}, {Token: tok}} {
+		for _, view := range []View{{}, {Hold: holdFor(true, "")}, {Hold: holdFor(false, breakerDuplicate)}, {Hold: Hold{kind: holdQueued}}, {Dismissing: true}, {Token: tok}} {
 			rows = append(rows, render(pr, s, view))
 		}
 	}

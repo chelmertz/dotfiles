@@ -792,6 +792,9 @@ claude-review alone. It holds:
    tick start or retry, the attach verb) holds the PR's lock, the click's
    `flock`, from reading the session's state until the relaunched worker is
    listed; a PR whose lock a click holds is left for the next tick. Claude
+   An owed PR left over once every slot runs gets a `running` row with
+   handover, "queued: …", so elly lists it as handed over rather than
+   waiting on the user; a later tick starts it. Claude
    Code keeps a background session's options from its first background
    launch, and a later `claude --bg --resume` that passes flags forks the
    session instead of continuing it, live worker or not (2.1.314). So the

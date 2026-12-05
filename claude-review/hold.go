@@ -2,8 +2,9 @@ package main
 
 import "strings"
 
-// Hold is why a PR's owed review waits this pass: none, its daily cap, or
-// the breaker, which stops every PR and so wins over the cap. It is never
+// Hold is why a PR's owed review waits this pass: none, its daily cap, the
+// breaker, which stops every PR and so wins over the cap, or no free slot,
+// which a later tick fills without the user. It is never
 // stored; tick computes it per pass and render words it.
 type Hold struct {
 	kind  holdKind
@@ -16,7 +17,15 @@ const (
 	holdNone holdKind = iota
 	holdDailyCap
 	holdBreaker
+	holdQueued
 )
+
+// holdQueuedNote is a queued row's words; it starts with "queued:".
+const holdQueuedNote = "queued: every slot (max_running) runs a round; a later tick starts this one"
+
+// queued: tick starts the round itself once a slot frees, so the row hands
+// the PR over instead of asking the user.
+func (h Hold) queued() bool { return h.kind == holdQueued }
 
 // Cause is why the breaker tripped, typed from its stored reason's prefix.
 type Cause int
@@ -77,6 +86,8 @@ func (h Hold) note() string {
 			return "paused: " + causeWords[h.cause] + "; claude-review starts again once fewer than the limit started in the last 24 hours"
 		}
 		return "paused: " + causeWords[h.cause] + "; claude-review starts no round until it is reset"
+	case holdQueued:
+		return holdQueuedNote
 	case holdNone:
 	}
 	return ""

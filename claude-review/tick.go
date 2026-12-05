@@ -709,8 +709,8 @@ func (h tickHost) clear(lk prlock.Locked, pr PR) error {
 
 // startOwed starts the rounds planTick picks, at most MaxRunning at once,
 // and says in the journal why it leaves each other PR. held maps each PR
-// whose owed round the daily cap or the breaker holds back to the note its
-// row shows this tick; that is never stored.
+// whose owed round the daily cap, the breaker or a full set of slots holds
+// back to the note its row shows this tick; that is never stored.
 func (h tickHost) startOwed(prs []EllyPR, running int) (held map[string]Hold, err error) {
 	plans, err := planTick(prs, h.tcfg, h.ledger, h.gh, h.now())
 	if err != nil {
@@ -736,6 +736,9 @@ func (h tickHost) startOwed(prs []EllyPR, running int) (held map[string]Hold, er
 		s, err := h.startOne(p, running)
 		if err != nil {
 			fmt.Fprintf(h.out, "claude-review tick: %s: %v\n", p.PR.URL(), err)
+		}
+		if s == skipNoSlot {
+			held[p.PR.URL()] = Hold{kind: holdQueued}
 		}
 		if s != "" {
 			h.leave(p.PR, s)

@@ -620,6 +620,9 @@ func renderRow(pr PR, s PRState, v View) Annotation {
 		return a
 	}
 	if k := t.V.key(); v.Hold.note() != "" && (k.State == stIdle || k.State == stHandled) {
+		if v.Hold.queued() {
+			return Annotation{State: stateRunning, Note: v.Hold.note()}
+		}
 		return Annotation{State: stateNeedsYou, Note: capRunes(v.Hold.note(), ellyMaxNote), Links: []Link{primary(attachLink(pr))}}
 	}
 	a := t.V.row(pr, t, v)
