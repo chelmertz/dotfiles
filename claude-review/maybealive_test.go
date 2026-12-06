@@ -255,7 +255,7 @@ func TestRefreshAsksGitHubOnlyAfterAChange(t *testing.T) {
 	if err := w.h.ledger.SetPRState(pr, PRState{State: stHandled, Kind: kindPosted, Head: "h1"}); err != nil {
 		t.Fatal(err)
 	}
-	listed := EllyPR{Url: pr.URL(), RepoOwner: "acme", RepoName: "widgets", Author: "a", HeadRefOid: "h1", LastUpdated: t0, Buried: true}
+	listed := EllyPR{Url: pr.URL(), RepoOwner: "acme", RepoName: "widgets", Author: "a", HeadRefOid: "h1", LastUpdated: t0, Buried: true, Asked: askedAs(askedRequested)}
 	w.elly.prs = []EllyPR{listed}
 	w.gh.state, w.gh.head = "open", "h1"
 	for range 3 {

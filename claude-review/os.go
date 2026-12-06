@@ -291,8 +291,8 @@ func ghWrites(args []string) bool {
 // ghCounter wraps a Gh and counts its calls and timeouts, so a pass where
 // every call timed out can fail the unit.
 type ghCounter struct {
-	gh              Gh
-	calls, timeouts int
+	gh                     Gh
+	calls, timeouts, auths int
 }
 
 func (c *ghCounter) run(args ...string) (string, error) {
@@ -300,6 +300,11 @@ func (c *ghCounter) run(args ...string) (string, error) {
 	c.calls++
 	if errors.Is(err, errGhTimeout) || errors.Is(err, errGhUnknown) {
 		c.timeouts++
+	}
+	// A refused login on one call, logged and skipped by tick, still makes
+	// the pass's health report "auth".
+	if ghAuthRefused(err) {
+		c.auths++
 	}
 	return out, err
 }

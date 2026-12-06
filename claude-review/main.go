@@ -45,12 +45,15 @@ func realDeps() Deps {
 		Exec:           h.execAttached,
 		Output:         h.execOutput,
 		Capture:        h.execStdout,
-		Spawn:          h.spawnDetached,
-		WriteScript:    h.writeLauncherScript,
-		Gh:             ghRun,
-		Sessions:       realSessions(dirs.claude, goos(), h.execOutput),
-		Trust:          func(dir string) error { return ensureTrusted(dirs.claudeJSON, dir) },
-		Clone:          cloneRepo(h.environ),
+		Probe: func(argv []string) (string, error) {
+			return osHost{environ: h.environ, timeout: probeTimeout}.execStdout("", argv)
+		},
+		Spawn:       h.spawnDetached,
+		WriteScript: h.writeLauncherScript,
+		Gh:          ghRun,
+		Sessions:    realSessions(dirs.claude, goos(), h.execOutput),
+		Trust:       func(dir string) error { return ensureTrusted(dirs.claudeJSON, dir) },
+		Clone:       cloneRepo(h.environ),
 	}
 }
 

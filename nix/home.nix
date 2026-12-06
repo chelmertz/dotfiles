@@ -1067,6 +1067,12 @@ in
     Unit.Description = "claude-review: run owed review rounds";
     Service = {
       Type = "oneshot";
+      # Logged out (no session open; the user manager outlives it while
+      # KillUserProcesses=false), the keyring is locked and gh has no token:
+      # the check reports "paused" to elly and exits 1, which skips the run,
+      # so unit-metrics records nothing and ReviewTickFailing stays quiet.
+      # Anything else exits 0 and the tick runs (DECISIONS 2026-12-06).
+      ExecCondition = "${lib.getExe claudeReview} tick --session-check";
       ExecStart = "${lib.getExe claudeReview} tick";
       # How each run ended, for the ReviewTick* rules: a failed tick only
       # ever showed in the journal (2026-11-23: three hours of gh 401s).
@@ -1089,6 +1095,12 @@ in
       Nice = 10;
       IOWeight = 20;
     };
+    # A tick at every login, so what was owed while logged out starts then
+    # and the paused banner clears, instead of at the next timer (up to 2 h
+    # at night). graphical-session.target is reached again at each login
+    # even when the user manager outlived the logout (seen 2026-12-05
+    # 22:56). A home-manager switch starts it too, which is harmless.
+    Install.WantedBy = [ "graphical-session.target" ];
   };
   systemd.user.timers.claude-review-tick = {
     Unit.Description = "claude-review: tick every 5 minutes on weekdays, 2 hours otherwise";
@@ -2014,7 +2026,7 @@ in
         owners=$(cat "$config/elly/work-owners" 2>/dev/null || true)
         # Start on a row is claude-review's offer, sent by its tick
         exec ${pkgs.elly}/bin/elly "$@" -work-owners="$owners"
-      ''} -db %h/.local/share/elly/elly.db -notify -page-url=http://elly.localhost:9876 -annotation-schemes=claude-review,claude-resume";
+      ''} -db %h/.local/share/elly/elly.db -notify -page-url=http://elly.localhost:9876 -annotation-schemes=claude-review,claude-resume -health-sources=claude-review";
       Restart = "on-failure";
     };
     Install = {

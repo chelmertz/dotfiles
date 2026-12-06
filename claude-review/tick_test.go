@@ -1388,8 +1388,9 @@ func TestTickPlansNothingWithoutElllysAsked(t *testing.T) {
 	offer.Asked = nil
 	w.elly.prs = []EllyPR{pr, offer}
 	for range 2 {
-		if err := w.h.tick(); err != nil {
-			t.Fatal(err)
+		// A pass that can plan nothing fails, so its health reads failing.
+		if err := w.h.tick(); !errors.Is(err, errAskedUnreadable) {
+			t.Fatalf("tick without Asked: %v", err)
 		}
 	}
 	if len(w.started) != 0 {

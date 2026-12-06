@@ -55,6 +55,9 @@ type Deps struct {
 	WriteScript func(name, content string) (string, error)
 	// Gh runs the GitHub CLI, for the subcommands.
 	Gh Gh
+	// Probe runs a desktop query (loginctl, busctl) bounded by probeTimeout
+	// and returns its stdout; nil means none can be asked.
+	Probe func(argv []string) (string, error)
 	// Sessions keeps one background worker per PR (see Relaunch).
 	Sessions Sessions
 	// Trust marks a clone trusted for Claude Code before a background launch.

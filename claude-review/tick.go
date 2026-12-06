@@ -152,9 +152,18 @@ func (h tickHost) tick() error {
 		return err
 	}
 	h.linkSessions(prs)
-	// A failed run is what the timer's journal shows.
+	return h.verdict(prs)
+}
+
+// verdict is how a pass that ran to its end ended. A failed run is what the
+// timer's journal shows: a tripped breaker, or a pass that could plan
+// nothing because elly sent no Asked, though every row was refreshed.
+func (h tickHost) verdict(prs []EllyPR) error {
 	if reason, err := h.ledger.Tripped(); err != nil || reason != "" {
 		return errors.Join(err, breakerError(reason))
+	}
+	if !askedReadable(prs) {
+		return errAskedUnreadable
 	}
 	return nil
 }
@@ -314,10 +323,18 @@ func breakerError(reason string) error {
 	if reason == "" {
 		return nil
 	}
-	if causeOf(reason) == causeTotalCap {
-		return fmt.Errorf("no round starts: %s; it clears itself once fewer than the limit started in the last 24 hours", reason)
+	return breakerErr{reason}
+}
+
+// breakerErr is the tripped breaker as an error, typed so the health report
+// can tell it from anything joined to it (onlyBreaker).
+type breakerErr struct{ reason string }
+
+func (b breakerErr) Error() string {
+	if causeOf(b.reason) == causeTotalCap {
+		return fmt.Sprintf("no round starts: %s; it clears itself once fewer than the limit started in the last 24 hours", b.reason)
 	}
-	return fmt.Errorf("no round starts: %s; `claude-review tick --reset` lets them start again", reason)
+	return fmt.Sprintf("no round starts: %s; `claude-review tick --reset` lets them start again", b.reason)
 }
 
 // sweep stops every background worker whose PR GitHub reports merged or

@@ -18,7 +18,7 @@ claude-review grep <pr> <text>   # fixed-string search at the PR head
 claude-review diff <pr>          # commits and diff since the last round
 claude-review approve <pr> --at SHA   # yours: approve SHA if the PR is open and SHA its head
 claude-review slack [--dry-run] <pr>...   # lines to paste when pinging a reviewer
-claude-review tick [--dry-run | --reset | --self-check]   # the unattended runner
+claude-review tick [--dry-run | --reset | --self-check | --session-check]   # the unattended runner
 claude-review log <pr>           # yours: the PR's decision log, oldest first
 ```
 
@@ -577,7 +577,27 @@ The timer runs since 2026-11-02, after one round watched by hand.
    row lasts until 30 minutes past the next tick, so it never lapses between
    ticks); `systemctl --user start claude-review-tick` runs
    one by hand, and `systemctl --user stop claude-review-tick.timer` pauses
-   the timer until the next login.
+   the timer until the next login. The unit also runs a tick at every login
+   (`WantedBy` graphical-session.target), so what was owed while logged out
+   starts then.
+8. Every real tick reports its health to elly
+   (`PUT /api/v0/sources/claude-review/health`; start elly with
+   `-health-sources=claude-review`): `ok`, `auth` (the login keyring is
+   locked, or GitHub answered a call with 401 or an SSO/SAML 403), `held`
+   (the breaker, and nothing else, stopped it), or `failing` (anything else,
+   including elly sending no Asked and an empty `review_repos`). elly shows
+   anything but `ok` as a banner over its page, `failing` from the second
+   run in a row. The note is one of a fixed set of sentences, never an
+   error's text. `--dry-run`, `--reset`, `--self-check` and a run that finds
+   another tick holding the lock report nothing. Before its first gh call a
+   tick asks the keyring whether it is locked (`busctl --auto-start=no`,
+   which never starts a daemon) and stops at once if so, rather than hang
+   on gh for a minute.
+9. `claude-review tick --session-check` is the unit's `ExecCondition`. When
+   logind says the user has no open session (`closing` or `offline`), it
+   reports `paused` to elly and exits 1, which makes systemd skip the run
+   (unit-metrics records nothing, so `ReviewTickFailing` stays quiet).
+   Anything else, an unreadable answer included, exits 0 and the tick runs.
 
 `testdata/rounds/` holds real rounds as fixtures, recorded read-only and
 renamed: `go test -tags record -run TestRecord . -args -record "<pr-url>..."`

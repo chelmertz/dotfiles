@@ -20,15 +20,22 @@ func runTick(args []string, d Deps) int {
 	dry := fs.Bool("dry-run", false, "print what tick would do, and do none of it")
 	reset := fs.Bool("reset", false, "let rounds start again after the breaker tripped, and do nothing else")
 	check := fs.Bool("self-check", false, "check Claude Code's background sessions in a scratch repo now, and do nothing else")
-	if err := fs.Parse(args); err != nil || fs.NArg() != 0 || btoi(*dry)+btoi(*reset)+btoi(*check) > 1 {
+	session := fs.Bool("session-check", false, "exit 1 after reporting paused to elly when the user is logged out, else 0; the tick unit's ExecCondition")
+	if err := fs.Parse(args); err != nil || fs.NArg() != 0 || btoi(*dry)+btoi(*reset)+btoi(*check)+btoi(*session) > 1 {
+		if *session {
+			return 0 // an ExecCondition's failure must not read as a skip
+		}
 		return 2
 	}
 	cfg, err := LoadConfig(ConfigPath(d.UserConfigDir), d.Home)
+	if *session {
+		return sessionCheck(d, cfg, err)
+	}
 	if err != nil {
 		return fail(d, err)
 	}
 	// One tick at a time: a timer run and a manual one would both start
-	// the same round.
+	// the same round. The run holding the lock reports for itself.
 	unlock, err := d.Lock("tick")
 	if errors.Is(err, errLocked) {
 		return 0
@@ -38,41 +45,55 @@ func runTick(args []string, d Deps) int {
 	}
 	defer unlock()
 	if *reset {
+		// No report: the next tick says whether rounds start again.
 		return resetBreaker(d)
 	}
 	if *check {
 		return selfCheckNow(d, cfg)
 	}
-	if len(cfg.ReviewRepos) == 0 {
-		fmt.Fprintln(d.Stderr, "claude-review tick: review_repos is empty; nothing to run")
-		return 0
-	}
-
 	// Counted, so a pass in which every GitHub call timed out fails the
-	// unit (ReviewTickFailing) instead of logging one line per PR.
+	// unit (ReviewTickFailing) instead of logging one line per PR, and a
+	// refused login on any call reports auth.
 	gh := &ghCounter{gh: d.Gh}
 	d.Gh = gh.run
+	code, err := tickOnce(d, cfg, gh, *dry)
+	if !*dry {
+		reportHealth(d, cfg, healthOf(err, gh))
+	}
+	return code
+}
+
+// tickOnce is one tick under the lock: its exit code, and the error the
+// health report reads (nil for a pass that did its work).
+func tickOnce(d Deps, cfg Config, gh *ghCounter, dry bool) (int, error) {
+	if len(cfg.ReviewRepos) == 0 {
+		fmt.Fprintln(d.Stderr, "claude-review tick:", errNoReviewRepos)
+		return 0, errNoReviewRepos
+	}
+	if keyringLocked(d) {
+		return fail(d, fmt.Errorf("claude-review tick: %w", errKeyringLocked)), errKeyringLocked
+	}
 	user, err := githubUser(d, cfg)
 	if err != nil {
-		return fail(d, fmt.Errorf("claude-review tick: %w", err))
+		return fail(d, fmt.Errorf("claude-review tick: %w", err)), err
 	}
 	l, err := OpenLedger(LedgerPath(d.StateDir))
 	if err != nil {
-		return fail(d, err)
+		return fail(d, err), err
 	}
 	defer func() { _ = l.Close() }()
 
 	h := newTickHost(d, cfg, l, user)
-	h.dry = *dry
+	h.dry = dry
 	if err := h.tick(); err != nil {
 		fmt.Fprintln(d.Stderr, "claude-review tick:", err)
-		return 1
+		return 1, err
 	}
 	if gh.allTimedOut() {
 		fmt.Fprintf(d.Stderr, "claude-review tick: all %d GitHub calls timed out\n", gh.calls)
-		return 1
+		return 1, nil
 	}
-	return 0
+	return 0, nil
 }
 
 // githubUser is the login rounds post as: the config's, else gh's.
