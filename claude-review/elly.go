@@ -123,6 +123,9 @@ func (e Elly) PutSource(source, prURL string, a Annotation, expires time.Time) e
 	if a.Handover {
 		fields["handover"] = true
 	}
+	if a.StateKey != "" && e.graphTaken() {
+		fields["stateKey"] = a.StateKey
+	}
 	body, err := json.Marshal(fields)
 	if err != nil {
 		return err

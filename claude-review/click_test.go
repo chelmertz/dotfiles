@@ -321,6 +321,12 @@ func ellyRecorder(t *testing.T, h *fakeHost, fs *fakeSessions) {
 	var mu sync.Mutex
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
+		// The state graph goes once per process before the first row; these
+		// tests are about the rows.
+		if strings.HasSuffix(r.URL.Path, "/graph") {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
 		var a struct{ State, Note string }
 		_ = json.Unmarshal(body, &a)
 		mu.Lock()

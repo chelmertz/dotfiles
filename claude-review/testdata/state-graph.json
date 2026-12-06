@@ -1,0 +1,314 @@
+{
+  "boxes": [
+    {
+      "name": "idle",
+      "title": "idle",
+      "x": 30,
+      "y": 30,
+      "w": 200,
+      "h": 28,
+      "pseudo": false,
+      "kinds": []
+    },
+    {
+      "name": "starting",
+      "title": "starting",
+      "x": 360,
+      "y": 30,
+      "w": 200,
+      "h": 44,
+      "pseudo": false,
+      "kinds": [
+        {
+          "name": "click",
+          "key": "starting{click}",
+          "x": 378,
+          "y": 68
+        }
+      ]
+    },
+    {
+      "name": "running",
+      "title": "running",
+      "x": 360,
+      "y": 108,
+      "w": 200,
+      "h": 76,
+      "pseudo": false,
+      "kinds": [
+        {
+          "name": "tick",
+          "key": "running{tick}",
+          "x": 378,
+          "y": 146
+        },
+        {
+          "name": "click",
+          "key": "running{click}",
+          "x": 378,
+          "y": 162
+        },
+        {
+          "name": "retry",
+          "key": "running{retry}",
+          "x": 378,
+          "y": 178
+        }
+      ]
+    },
+    {
+      "name": "the round's result",
+      "title": "the round's result",
+      "x": 690,
+      "y": 30,
+      "w": 200,
+      "h": 28,
+      "pseudo": true,
+      "kinds": []
+    },
+    {
+      "name": "awaiting",
+      "title": "awaiting",
+      "x": 1020,
+      "y": 30,
+      "w": 200,
+      "h": 92,
+      "pseudo": false,
+      "kinds": [
+        {
+          "name": "question",
+          "key": "awaiting{question}",
+          "x": 1038,
+          "y": 68
+        },
+        {
+          "name": "approve",
+          "key": "awaiting{approve}",
+          "x": 1038,
+          "y": 84
+        },
+        {
+          "name": "drafts",
+          "key": "awaiting{drafts}",
+          "x": 1038,
+          "y": 100
+        },
+        {
+          "name": "dismissed",
+          "key": "awaiting{dismissed}",
+          "x": 1038,
+          "y": 116
+        }
+      ]
+    },
+    {
+      "name": "held",
+      "title": "held",
+      "x": 1020,
+      "y": 156,
+      "w": 200,
+      "h": 60,
+      "pseudo": false,
+      "kinds": [
+        {
+          "name": "window",
+          "key": "held{window}",
+          "x": 1038,
+          "y": 194
+        },
+        {
+          "name": "launch_failed",
+          "key": "held{launch_failed}",
+          "x": 1038,
+          "y": 210
+        }
+      ]
+    },
+    {
+      "name": "stuck",
+      "title": "stuck",
+      "x": 1020,
+      "y": 250,
+      "w": 200,
+      "h": 60,
+      "pseudo": false,
+      "kinds": [
+        {
+          "name": "post_refused",
+          "key": "stuck{post_refused}",
+          "x": 1038,
+          "y": 288
+        },
+        {
+          "name": "failed_twice",
+          "key": "stuck{failed_twice}",
+          "x": 1038,
+          "y": 304
+        }
+      ]
+    },
+    {
+      "name": "handled",
+      "title": "handled",
+      "x": 1020,
+      "y": 344,
+      "w": 200,
+      "h": 76,
+      "pseudo": false,
+      "kinds": [
+        {
+          "name": "posted",
+          "key": "handled{posted}",
+          "x": 1038,
+          "y": 382
+        },
+        {
+          "name": "nothing",
+          "key": "handled{nothing}",
+          "x": 1038,
+          "y": 398
+        },
+        {
+          "name": "approval_stands",
+          "key": "handled{approval_stands}",
+          "x": 1038,
+          "y": 414
+        }
+      ]
+    }
+  ],
+  "arrows": [
+    {
+      "path": "M 230 44 C 310 44 280 146 360 146",
+      "label": "owed",
+      "lx": 295,
+      "ly": 91
+    },
+    {
+      "path": "M 230 44 C 310 44 940 76 1020 76",
+      "label": "blocked",
+      "lx": 625,
+      "ly": 56
+    },
+    {
+      "path": "M 230 44 C 310 44 610 44 690 44",
+      "label": "ended",
+      "lx": 460,
+      "ly": 40
+    },
+    {
+      "path": "M 560 52 C 640 52 640 146 560 146",
+      "label": "launched",
+      "lx": 630,
+      "ly": 99
+    },
+    {
+      "path": "M 560 52 C 640 52 940 186 1020 186",
+      "label": "failed_to_start",
+      "lx": 790,
+      "ly": 115
+    },
+    {
+      "path": "M 560 146 C 640 146 940 76 1020 76",
+      "label": "blocked",
+      "lx": 790,
+      "ly": 107
+    },
+    {
+      "path": "M 560 146 C 640 146 610 44 690 44",
+      "label": "ended",
+      "lx": 625,
+      "ly": 91
+    },
+    {
+      "path": "M 1020 76 C 940 76 310 44 230 44",
+      "label": "user_approved, push",
+      "lx": 980,
+      "ly": 70
+    },
+    {
+      "path": "M 1220 76 C 1300 76 1300 186 1220 186",
+      "label": "failed_to_start",
+      "lx": 1290,
+      "ly": 131
+    },
+    {
+      "path": "M 1020 76 C 940 76 640 146 560 146",
+      "label": "owed",
+      "lx": 980,
+      "ly": 84
+    },
+    {
+      "path": "M 1020 76 C 940 76 970 44 890 44",
+      "label": "ended",
+      "lx": 980,
+      "ly": 98
+    },
+    {
+      "path": "M 1220 166 C 1280 166 1280 206 1220 206",
+      "label": "failed_to_start, launch_cleared",
+      "lx": 1270,
+      "ly": 186
+    },
+    {
+      "path": "M 1020 186 C 940 186 640 146 560 146",
+      "label": "owed",
+      "lx": 980,
+      "ly": 180
+    },
+    {
+      "path": "M 1020 186 C 940 186 970 44 890 44",
+      "label": "ended",
+      "lx": 980,
+      "ly": 194
+    },
+    {
+      "path": "M 1020 280 C 940 280 640 146 560 146",
+      "label": "owed",
+      "lx": 980,
+      "ly": 274
+    },
+    {
+      "path": "M 1020 382 C 940 382 640 146 560 146",
+      "label": "owed",
+      "lx": 980,
+      "ly": 376
+    },
+    {
+      "path": "M 690 44 C 610 44 310 44 230 44",
+      "label": "",
+      "lx": 650,
+      "ly": 38
+    },
+    {
+      "path": "M 890 44 C 970 44 940 186 1020 186",
+      "label": "",
+      "lx": 955,
+      "ly": 111
+    },
+    {
+      "path": "M 690 44 C 610 44 640 146 560 146",
+      "label": "",
+      "lx": 650,
+      "ly": 52
+    },
+    {
+      "path": "M 890 44 C 970 44 940 76 1020 76",
+      "label": "",
+      "lx": 955,
+      "ly": 56
+    },
+    {
+      "path": "M 890 44 C 970 44 940 280 1020 280",
+      "label": "",
+      "lx": 955,
+      "ly": 158
+    },
+    {
+      "path": "M 890 44 C 970 44 940 382 1020 382",
+      "label": "",
+      "lx": 955,
+      "ly": 209
+    }
+  ]
+}

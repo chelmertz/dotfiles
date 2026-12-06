@@ -604,9 +604,16 @@ type View struct {
 // row it shows. A handled or running row hands the PR over: elly then
 // groups someone else's PR as handed over, a round in progress included.
 func render(pr PR, s PRState, v View) Annotation {
+	t := typed(s)
 	a := renderRow(pr, s, v)
 	if a.State != "" {
 		a.Links = append(a.Links, statesLink(pr))
+		// The state the row was drawn from, as typed reads it (a legacy
+		// pair keys what it reads as); none when a hold or a mention wrote
+		// the row, whose words the state underneath would contradict.
+		if _, over := overriddenRow(pr, t, v); !over {
+			a.StateKey = t.V.key().name()
+		}
 	}
 	a.Handover = a.State == stateHandled || a.State == stateRunning
 	return a
@@ -616,18 +623,27 @@ func statesLink(pr PR) Link { return Link{Label: "?", URL: verbURL(pr, "states")
 
 func renderRow(pr PR, s PRState, v View) Annotation {
 	t := typed(s)
-	if a, ok := mentionRow(pr, t, v); ok {
+	if a, ok := overriddenRow(pr, t, v); ok {
 		return a
-	}
-	if k := t.V.key(); v.Hold.note() != "" && (k.State == stIdle || k.State == stHandled) {
-		if v.Hold.queued() {
-			return Annotation{State: stateRunning, Note: v.Hold.note()}
-		}
-		return Annotation{State: stateNeedsYou, Note: capRunes(v.Hold.note(), ellyMaxNote), Links: []Link{primary(attachLink(pr))}}
 	}
 	a := t.V.row(pr, t, v)
 	a.Note = capRunes(a.Note, ellyMaxNote)
 	return a
+}
+
+// overriddenRow is the row an open mention or a hold writes in place of the
+// state's own, and whether one does.
+func overriddenRow(pr PR, t Typed, v View) (Annotation, bool) {
+	if a, ok := mentionRow(pr, t, v); ok {
+		return a, true
+	}
+	if k := t.V.key(); v.Hold.note() != "" && (k.State == stIdle || k.State == stHandled) {
+		if v.Hold.queued() {
+			return Annotation{State: stateRunning, Note: v.Hold.note()}, true
+		}
+		return Annotation{State: stateNeedsYou, Note: capRunes(v.Hold.note(), ellyMaxNote), Links: []Link{primary(attachLink(pr))}}, true
+	}
+	return Annotation{}, false
 }
 
 // mentionRow is the row an open mention gives a state that yields to it.

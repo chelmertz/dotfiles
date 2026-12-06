@@ -728,6 +728,10 @@ type Annotation struct {
 	// it on every handled and running row, and elly accepts it on no other
 	// state. It is not stored: render rebuilds every row it sends.
 	Handover bool
+	// StateKey is the state the row was rendered from, lit in the graph
+	// elly draws; "" for a row a hold, a mention or the Start offer wrote.
+	// Not stored either.
+	StateKey string
 }
 
 type Link struct {

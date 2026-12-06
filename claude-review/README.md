@@ -593,7 +593,15 @@ The timer runs since 2026-11-02, after one round watched by hand.
    tick asks the keyring whether it is locked (`busctl --auto-start=no`,
    which never starts a daemon) and stops at once if so, rather than hang
    on gh for a minute.
-9. `claude-review tick --session-check` is the unit's `ExecCondition`. When
+9. Every row carries `stateKey`, the state it was rendered from (as
+   `typed` reads it, so a legacy pair keys what it reads as), and elly lights
+   it in the state graph it draws in the row's panel. The graph is the states
+   page's drawing (`stateGraph` in graph.go, golden
+   `testdata/state-graph.json`, regenerated with `-args -update-state-graph`),
+   sent once per process before the first row, and a row carries its key only
+   once elly took the graph: an elly without the route never sees the field.
+   A row a hold or a mention wrote, and the Start offer, carry no key.
+10. `claude-review tick --session-check` is the unit's `ExecCondition`. When
    logind says the user has no open session (`closing` or `offline`), it
    reports `paused` to elly and exits 1, which makes systemd skip the run
    (unit-metrics records nothing, so `ReviewTickFailing` stays quiet).
