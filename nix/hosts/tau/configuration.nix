@@ -21,6 +21,11 @@
   boot.loader.systemd-boot.configurationLimit = 10;
   boot.loader.efi.canTouchEfiVariables = true;
   boot.initrd.systemd.enable = true;
+  # The default 6.18 kernel (.64 and .66) warns "refcount_t: addition on 0;
+  # use-after-free" in i915's intel_frontbuffer_queue_flush during Dota 2,
+  # alongside GPU hangs that froze the desktop (2026-12-07/08). Testing
+  # whether a newer i915 has fixed it; go back to the default if it has not.
+  boot.kernelPackages = pkgs.linuxPackages_latest;
 
   # ── Identity ────────────────────────────────────────────────────────────
   # home-manager resolves homeConfigurations."ch@tau" from this name. Change it
