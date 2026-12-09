@@ -23,8 +23,9 @@
   boot.initrd.systemd.enable = true;
   # The default 6.18 kernel (.64 and .66) warns "refcount_t: addition on 0;
   # use-after-free" in i915's intel_frontbuffer_queue_flush during Dota 2,
-  # alongside GPU hangs that froze the desktop (2026-12-07/08). Testing
-  # whether a newer i915 has fixed it; go back to the default if it has not.
+  # alongside GPU hangs that froze the desktop (2026-12-07/08). 7.3.7 still
+  # warns (2026-12-09), so this is no fix for it; latest stays because the
+  # GPU held 1300-1850 MHz in Dota on 7.3.7 against 300-700 on 6.18.
   boot.kernelPackages = pkgs.linuxPackages_latest;
 
   # ── Identity ────────────────────────────────────────────────────────────
