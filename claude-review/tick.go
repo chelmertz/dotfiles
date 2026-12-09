@@ -220,6 +220,10 @@ func (h tickHost) recordMentions(prs []EllyPR) (unstored map[string]MentionGate,
 // a click is what is missing; without elly's Asked it only refreshes.
 func (h tickHost) plan(prs []EllyPR, running int) error {
 	prs = withoutStaleMentions(prs, h.now())
+	prs, err := withAutoAsked(prs, h.cfg.AutoApprove, h.ledger, h.now())
+	if err != nil {
+		return err
+	}
 	gates, err := h.recordMentions(prs)
 	if err != nil {
 		return err

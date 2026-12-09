@@ -40,7 +40,7 @@ func (g GitHub) api(pr PR, format string, a ...any) string {
 }
 
 func (g GitHub) getJSON(v any, args ...string) error {
-	out, err := g.Gh(append([]string{"api"}, args...)...)
+	out, err := g.Gh(append([]string{ghAPI}, args...)...)
 	if err != nil {
 		return fmt.Errorf("gh api %s: %w", strings.Join(args, " "), err)
 	}

@@ -359,10 +359,39 @@ that commit, and after a push refuses with "click claude review again".
 It reads nothing from the PR's comments: the session writes those, so any
 marker in them could be planted by a prompt injection. The sha is visible
 in the command you run, and a wrong one can at worst approve the current
-head, which running the command already chose to do. There is deliberately
-no config option to approve automatically: an approval counts toward
-branch protection under your name, and the session reads untrusted PR
-content.
+head, which running the command already chose to do. The session never gets
+a way to approve: an approval counts toward branch protection under your
+name, and the session reads untrusted PR content. The one exception is
+tick's, below, and it is off unless you write a rule.
+
+### Approving automatically
+
+For a stretch you cannot click (illness, leave), an `auto-approve` file
+beside `config.json` lets tick approve for you. One rule per line:
+
+```
+owner/repo login[,login...] [until=YYYY-MM-DD]
+```
+
+`owner/repo` is exact (no `*`), at least one author is required, and
+`until` is inclusive in local time. A line tick cannot read fails every
+tick rather than approving more. It is a separate file because its names
+are usually work names.
+
+A PR a rule covers counts as asked of you until its first round, so rounds
+start without a review request. After each pass, tick spends the PR's
+Approve token exactly as a click would (same window, mention and dismissal
+gates, same head check, same log, with origin `tick`), but only once GitHub
+confirms the PR's author and every commit's author are listed and the PR
+has no `no-auto-approve` label. The approval's text says no human read the
+PR at that commit. Anything held back stays an Approve row and its reason
+goes to the journal.
+
+What it costs: a round's clean verdict is the model's judgement, which the
+PR's text and comments can steer, and on a repo with code owners your
+approval may be the only code-owner review. Anyone who can label the PR can
+stop it with `no-auto-approve`; deleting the rule stops it from the next
+tick. Approvals already given stay until someone dismisses them.
 
 Every launch, with or without `post_without_asking`, also passes
 `--allowedTools` for the read-only `claude-review threads`, `show`, `grep`

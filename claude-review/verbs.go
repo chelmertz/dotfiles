@@ -58,6 +58,13 @@ func runVerb(d Deps, cfg Config, pr PR, verb string, q url.Values) int {
 }
 
 func approveWithToken(d Deps, cfg Config, pr PR, at, token string) int {
+	return approveWithTokenAs(d, cfg, pr, at, token, originLink, "")
+}
+
+// approveWithTokenAs is an Approve click, or tick spending the token for
+// an auto-approve rule (origin, with body as the approval's text): the same
+// gates, the same log, the same move.
+func approveWithTokenAs(d Deps, cfg Config, pr PR, at, token, origin, body string) int {
 	tok, err := ids.ParseToken(token)
 	if err != nil {
 		return fail(d, notIssued(pr))
@@ -89,8 +96,8 @@ func approveWithToken(d Deps, cfg Config, pr PR, at, token string) int {
 	}
 	// at is the head the spent token was minted for (UseToken), so the
 	// log takes it as it takes a typed --at.
-	code, outcome := approveAt(d.Gh, pr, at, d.Stdout, d.Stderr)
-	if err := logApproval(d, pr, at, originLink, outcome); err != nil {
+	code, outcome := approveAt(d.Gh, pr, at, body, d.Stdout, d.Stderr)
+	if err := logApproval(d, pr, at, origin, outcome); err != nil {
 		return fail(d, fmt.Errorf("claude-review: %s: %s at %.9s, but logging it failed: %w", pr.URL(), outcome, at, err))
 	}
 	if code != 0 {

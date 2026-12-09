@@ -15,7 +15,7 @@ var graphqlDecl = regexp.MustCompile(`\$(\w+)\s*:\s*[\w\[\]]+(!?)`)
 // $id of type ID! was provided invalid value"), and a fake gh accepts any
 // name, so `post resolve` failed on every call while its test passed.
 func graphqlVarsMismatch(args []string) error {
-	if len(args) < 2 || args[0] != "api" || args[1] != "graphql" {
+	if len(args) < 2 || args[0] != ghAPI || args[1] != "graphql" {
 		return nil
 	}
 	query := ""

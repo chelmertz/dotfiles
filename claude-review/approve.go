@@ -49,7 +49,7 @@ func runApproveGuarded(args []string, gh Gh, stdout, stderr io.Writer, guard fun
 		}
 		defer release()
 	}
-	code, outcome := approveAt(gh, pr, *at, stdout, stderr)
+	code, outcome := approveAt(gh, pr, *at, "", stdout, stderr)
 	if record == nil {
 		return code
 	}
@@ -61,15 +61,16 @@ func runApproveGuarded(args []string, gh Gh, stdout, stderr io.Writer, guard fun
 }
 
 // approveAt approves pr at the full sha at if pr is open and at its head,
-// and says how it went (outcomeApproved, ...) for the decision log.
-func approveAt(gh Gh, pr PR, at string, stdout, stderr io.Writer) (code int, outcome string) {
+// with body as the review's text ("" for none), and says how it went
+// (outcomeApproved, ...) for the decision log.
+func approveAt(gh Gh, pr PR, at, body string, stdout, stderr io.Writer) (code int, outcome string) {
 	api := fmt.Sprintf("repos/%s/%s", pr.Owner, pr.Repo)
 	state, head, err := pullStateHead(gh, api, pr.Number)
 	if err != nil {
 		fmt.Fprintln(stderr, "claude-review approve:", err)
 		return 1, outcomeFailed
 	}
-	if state != "open" {
+	if state != prOpen {
 		fmt.Fprintf(stderr, "claude-review approve: %s is %s; there is nothing to approve\n", pr.URL(), state)
 		return 1, outcomeClosed
 	}
@@ -77,7 +78,11 @@ func approveAt(gh Gh, pr PR, at string, stdout, stderr io.Writer) (code int, out
 		fmt.Fprintf(stderr, "claude-review approve: the review covered %.9s, but the head is now %.9s; click claude review again\n", at, head)
 		return 1, outcomeStale
 	}
-	out, err := gh("api", "-X", "POST", fmt.Sprintf("%s/pulls/%d/reviews", api, pr.Number), "-f", "event=APPROVE", "-f", "commit_id="+head)
+	argv := []string{ghAPI, "-X", "POST", fmt.Sprintf("%s/pulls/%d/reviews", api, pr.Number), "-f", "event=APPROVE", "-f", "commit_id=" + head}
+	if body != "" {
+		argv = append(argv, "-f", "body="+body)
+	}
+	out, err := gh(argv...)
 	if err != nil {
 		fmt.Fprintf(stderr, "claude-review approve: %v\n%s\n", err, strings.TrimSpace(out))
 		return 1, outcomeFailed
@@ -99,3 +104,6 @@ func pullStateHead(gh Gh, api string, number int) (state, head string, err error
 	}
 	return state, head, nil
 }
+
+// ghAPI is gh's subcommand for a raw REST or GraphQL call.
+const ghAPI = "api"

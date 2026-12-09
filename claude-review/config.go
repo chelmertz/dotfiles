@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // Config is the per-user configuration. Every key is optional; the zero
@@ -46,6 +47,10 @@ type Config struct {
 	// record no acceptance. A review-repos file beside config.json adds one
 	// per line (# comments), for names that should not sit in a shared config.
 	ReviewRepos []string `json:"review_repos"`
+	// AutoApprove is read from the auto-approve file beside config.json, one
+	// rule per line (parseAutoApprove), never from config.json itself: the
+	// names in it are usually work names.
+	AutoApprove []AutoApproveRule `json:"-"`
 	// DailyCap is how many rounds one PR may start in 24 hours (default 6).
 	DailyCap int `json:"daily_cap"`
 	// AutoStart: a review asked of the user in ReviewRepos starts without a
@@ -123,6 +128,13 @@ func LoadConfig(path, home string) (Config, error) {
 		return Config{}, err
 	}
 	cfg.ReviewRepos = append(cfg.ReviewRepos, local...)
+	rules, err := readLines(filepath.Join(filepath.Dir(path), "auto-approve"))
+	if err != nil {
+		return Config{}, err
+	}
+	if cfg.AutoApprove, err = parseAutoApprove(rules, time.Local); err != nil {
+		return Config{}, err
+	}
 	if cfg.DailyCap == 0 {
 		cfg.DailyCap = 6
 	}

@@ -89,6 +89,11 @@ func tickOnce(d Deps, cfg Config, gh *ghCounter, dry bool) (int, error) {
 		fmt.Fprintln(d.Stderr, "claude-review tick:", err)
 		return 1, err
 	}
+	if !dry {
+		// After the pass, with no PR lock held: it takes each PR's lock as
+		// a click does.
+		autoApprove(d, cfg, time.Now())
+	}
 	if gh.allTimedOut() {
 		fmt.Fprintf(d.Stderr, "claude-review tick: all %d GitHub calls timed out\n", gh.calls)
 		return 1, nil
