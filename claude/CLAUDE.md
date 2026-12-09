@@ -118,6 +118,13 @@ project is a note the next project pays for again.
   a firewall, not a shaper — throttle at the tool instead (`rsync --bwlimit`).
   Disk fullness and inode exhaustion are filesystem quotas, not cgroup
   controls; the guard there is a `df` precheck or `nix-collect-garbage`.
+- **tau's system is nixos-26.05; never put a nixos-unstable graphics driver
+  into it.** `hardware.graphics.package` from unstable evaluated, was cached
+  and built, and then every program loading it failed on `GLIBC_2.43 not
+  found` (stable has 2.42): GDM's greeter found "No GPUs" and the boot ended
+  at a blinking cursor (2026-12-09). Drivers are loaded into other programs'
+  processes, so they must share their glibc. A newer Mesa means overriding
+  stable's `mesa` source and compiling it.
 - Go builds and tests need `CGO_ENABLED=0`. There is no gcc on PATH.
 - **The LSP tool has no Go server, on purpose.** `gopls-lsp@claude-plugins-official`
   is `false` in the dotfiles' `claude/settings.json` since 2026-10-14 (editing
