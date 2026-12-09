@@ -118,8 +118,8 @@ func autoApprove(d Deps, cfg Config, now time.Time) {
 		fmt.Fprintln(d.Stderr, "claude-review auto-approve:", err)
 		return
 	}
+	defer func() { _ = l.Close() }()
 	live, err := l.LiveTokens()
-	_ = l.Close()
 	if err != nil {
 		fmt.Fprintln(d.Stderr, "claude-review auto-approve:", err)
 		return
@@ -129,12 +129,28 @@ func autoApprove(d Deps, cfg Config, now time.Time) {
 			continue
 		}
 		if why := autoApproveRefusal(d.Gh, cfg.AutoApprove, t.PR, t.Sha, now); why != "" {
-			fmt.Fprintf(d.Stderr, "claude-review auto-approve: %s at %.9s stays the user's: %s\n", t.PR.URL(), t.Sha, why)
+			sayHeldOnce(d, l, t, why)
 			continue
 		}
 		approveWithTokenAs(d, cfg, t.PR, t.Sha, t.Token.String(), originTick, autoApproveBody(t.Sha))
 	}
 }
+
+// sayHeldOnce writes why t stays the user's to the journal, once per PR,
+// head and reason: tick reads it again every pass.
+func sayHeldOnce(d Deps, l *Ledger, t approveOffer, why string) {
+	key, said := metaAutoHeldPrefix+t.PR.URL(), t.Sha+" "+why
+	if last, err := l.Meta(key); err == nil && last == said {
+		return
+	}
+	fmt.Fprintf(d.Stderr, "claude-review auto-approve: %s at %.9s stays the user's: %s\n", t.PR.URL(), t.Sha, why)
+	if err := l.SetMeta(key, said); err != nil {
+		fmt.Fprintln(d.Stderr, "claude-review auto-approve:", err)
+	}
+}
+
+// metaAutoHeldPrefix keys the last held-back reason said for a PR.
+const metaAutoHeldPrefix = "auto-approve-held "
 
 // repoRuled: some rule in force at now names pr's repo.
 func repoRuled(rules []AutoApproveRule, pr PR, now time.Time) bool {

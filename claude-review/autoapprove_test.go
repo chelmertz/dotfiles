@@ -206,8 +206,13 @@ func TestAutoApproveHoldsBack(t *testing.T) {
 				c.cfg(&cfg)
 			}
 			autoApprove(h.d, cfg, t0)
+			autoApprove(h.d, cfg, t0)
 			if approvals() != 0 {
 				t.Errorf("approved: %s", h.stderr)
+			}
+			// Every tick reads it again; the journal hears the reason once.
+			if n := strings.Count(h.stderr.String(), "stays the user's"); n > 1 {
+				t.Errorf("reason said %d times over two ticks: %s", n, h.stderr)
 			}
 		})
 	}
