@@ -398,6 +398,14 @@
               })
             ];
           }
+          # Dota 2 (Vulkan) hung the GPU about once a session on stable's Mesa
+          # 26.1.8, at normal temperatures and on both 6.18 and 7.3 kernels
+          # (2026-12-07 to 2026-12-09). Testing unstable's newer anv driver;
+          # drop this module if the hangs continue.
+          {
+            hardware.graphics.package = nixpkgs.legacyPackages.${system}.mesa;
+            hardware.graphics.package32 = nixpkgs.legacyPackages.${system}.pkgsi686Linux.mesa;
+          }
           { system.configurationRevision = self.rev or "dirty"; }
         ];
       };
