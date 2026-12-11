@@ -21,9 +21,11 @@ Work read-only against this checkout: do not check out, switch branch, stash, re
 
 Sign every comment you post with a line containing only ` + "`--claude`" + `.`
 
-// deferralRule keeps fixes in the PR under review. A personal review_prompt
+// deferralRule keeps fixes in the PR under review unless the repository's
+// own review contract says otherwise: a repo may accept an owned risk
+// note where this rule asks for code. A personal review_prompt
 // replaces defaultPrompt and so needs its own copy of it.
-const deferralRule = `Treat "this should be a follow-up PR", "out of scope for this PR" and "can be fixed later", in the description, the comments or the code, as findings against this PR when the fix fits in it. Every extra PR costs a human review round, that cost grows faster than the number of PRs, and a deferred fix is debt this PR could have avoided. Do not make such suggestions yourself either. Ask for the fix in this PR, and name a separate PR only when the change truly cannot land here, and say why.`
+const deferralRule = `Treat "this should be a follow-up PR", "out of scope for this PR" and "can be fixed later", in the description, the comments or the code, as findings against this PR when the fix fits in it. Every extra PR costs a human review round, that cost grows faster than the number of PRs, and a deferred fix is debt this PR could have avoided. Do not make such suggestions yourself either. Ask for the fix in this PR, and name a separate PR only when the change truly cannot land here, and say why. When the repository's own instructions (AGENTS.md or CLAUDE.md, and the files they point to) set a different rule for deferrals or for what a reviewer does not block on, follow that rule instead of this one.`
 
 // otherReviewers follows every prompt, a custom review_prompt included: a
 // bot's finding in a collapsed PR comment has no thread to answer, and a

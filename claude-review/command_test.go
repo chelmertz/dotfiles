@@ -173,6 +173,9 @@ func TestBuildPrompt_DeferralIsAFinding(t *testing.T) {
 		"debt this PR could have avoided",
 		"Ask for the fix in this PR",
 		"name a separate PR only when the change truly cannot land here, and say why",
+		// A repo may accept an owned risk note where this rule asks for code;
+		// the repo's rule wins.
+		"When the repository's own instructions (AGENTS.md or CLAUDE.md, and the files they point to) set a different rule for deferrals or for what a reviewer does not block on, follow that rule instead of this one",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("prompt lacks %q:\n%s", want, got)
@@ -197,6 +200,11 @@ func TestConfiguredPromptReadsLikeTheDefault(t *testing.T) {
 	}
 	if strings.Contains(string(b), "git show") {
 		t.Error("nix/home.nix's review_prompt still asks for git show")
+	}
+	// The repo's own review contract outranks the deferral rule in both.
+	const repoRule = "When the repository's own instructions (AGENTS.md or CLAUDE.md, and the files they point to) set a different rule for deferrals or for what a reviewer does not block on, follow that rule instead of this one."
+	if !strings.Contains(defaultPrompt, repoRule) || !strings.Contains(string(b), repoRule) {
+		t.Errorf("defaultPrompt and nix/home.nix's review_prompt must both say %q", repoRule)
 	}
 }
 
