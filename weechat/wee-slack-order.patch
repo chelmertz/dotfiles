@@ -1,0 +1,87 @@
+--- a/wee_slack.py
++++ b/wee_slack.py
+@@ -7808,7 +7808,39 @@
+         return False
+ 
+ 
++# Teams load in parallel and the smaller one finished first, so it took the low
++# buffer numbers and the first slot in EVENTROUTER.teams, which /go ranks by.
++# Each team's rtm.connect (where its buffers are created) now waits until every
++# team listed before it in slack_api_token has connected or failed. A request
++# that runs out of retries never calls back, so a started team counts as done
++# after CONNECT_ORDER_TIMEOUT seconds.
++CONNECT_ORDER_TIMEOUT = 30
++connect_order = []
++connect_held = {}
++connect_done = set()
++
++
++def connect_order_done(token):
++    connect_done.add(token)
++    connect_order_release()
++
++
++def connect_order_release():
++    for t in connect_order:
++        if t in connect_done:
++            continue
++        if t in connect_held:
++            create_team(t, connect_held.pop(t), in_order=True)
++        return
++
++
++def connect_order_timeout_cb(data, remaining_calls):
++    connect_order_done(connect_order[int(data)])
++    return w.WEECHAT_RC_OK
++
++
+ def initiate_connection(token):
++    connect_order.append(token)
+     initial_data = {
+         "channels": [],
+         "members": [],
+@@ -7985,8 +8017,12 @@
+         return SlackChannel(eventrouter, team=team, **channel_info)
+ 
+ 
+-def create_team(token, initial_data):
++def create_team(token, initial_data, in_order=False):
+     if not any(initial_data["remaining"].values()):
++        if not in_order:
++            connect_held[token] = initial_data
++            connect_order_release()
++            return
+         if initial_data["errors"]:
+             w.prnt(
+                 "",
+@@ -8001,6 +8037,7 @@
+                     "Ensure it is a valid token and not just a OAuth code.",
+                 )
+ 
++            connect_order_done(token)
+             return
+ 
+         def handle_rtmconnect(response_json, eventrouter, team, channel, metadata):
+@@ -8112,8 +8149,21 @@
+                         warning=True,
+                     )
+ 
+-        s = get_rtm_connect_request(token, callback=handle_rtmconnect)
++        def handle_rtmconnect_in_order(*args):
++            try:
++                handle_rtmconnect(*args)
++            finally:
++                connect_order_done(token)
++
++        s = get_rtm_connect_request(token, callback=handle_rtmconnect_in_order)
+         EVENTROUTER.receive(s)
++        w.hook_timer(
++            CONNECT_ORDER_TIMEOUT * 1000,
++            0,
++            1,
++            "connect_order_timeout_cb",
++            str(connect_order.index(token)),
++        )
+ 
+ 
+ if __name__ == "__main__":

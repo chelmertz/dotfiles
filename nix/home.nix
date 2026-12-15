@@ -530,6 +530,8 @@ in
           # reprints the channel with their name instead of the bare id. The
           # emoji patch renders :shortcodes: in app messages' blocks, which
           # upstream left raw in the buffer and the desktop notification.
+          # The order patch creates teams in slack_api_token order, so the
+          # first-listed team gets the low buffer numbers /go ranks by.
           (wee-slack.overrideAttrs (o: {
             patches = (o.patches or [ ]) ++ [
               ../weechat/wee-slack-unreads.patch
@@ -548,6 +550,7 @@ in
               ../weechat/wee-slack-appcards.patch
               ../weechat/wee-slack-users.patch
               ../weechat/wee-slack-emoji.patch
+              ../weechat/wee-slack-order.patch
             ];
           }))
           # /go drew its "Go to:" prompt only on the next redraw, and Esc on

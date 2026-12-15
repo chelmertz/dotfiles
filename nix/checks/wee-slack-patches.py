@@ -523,6 +523,24 @@ if ":red_circle:" in shown[0] or not shown[0].startswith("\U0001f534") or shown[
     print("block emoji: rendered %r" % shown)
     failed = True
 
+# Order (weechat/wee-slack-order.patch): the team listed second finished
+# loading first and took the low buffer numbers. Its rtm.connect now waits for
+# the first team's; a failed first team releases it too.
+sent = []
+wee_slack.EVENTROUTER = mock.MagicMock(receive=lambda r: sent.append(r))
+wee_slack.get_rtm_connect_request = lambda token, callback: types.SimpleNamespace(
+    token=token, callback=callback)
+loaded = {"remaining": {"channels": 0}, "errors": []}
+wee_slack.connect_order[:] = ["xoxc-1-a", "xoxc-2-b"]
+wee_slack.create_team("xoxc-2-b", dict(loaded))
+held = [r.token for r in sent]
+wee_slack.create_team("xoxc-1-a", dict(loaded))
+first = [r.token for r in sent]
+sent[0].callback({"ok": False, "error": "x"}, None, None, None, None)
+if held != [] or first != ["xoxc-1-a"] or [r.token for r in sent] != ["xoxc-1-a", "xoxc-2-b"]:
+    print("connect order: held=%s first=%s all=%s" % (held, first, [r.token for r in sent]))
+    failed = True
+
 if head != ["query", "on-screen"]:
     print("foreground requests not at the head of the waiting list:", head)
     failed = True
