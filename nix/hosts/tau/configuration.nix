@@ -26,7 +26,9 @@
   # alongside GPU hangs that froze the desktop (2026-12-07/08). 7.3.7 still
   # warns (2026-12-09), so this is no fix for it; latest stays because the
   # GPU held 1300-1850 MHz in Dota on 7.3.7 against 300-700 on 6.18.
-  boot.kernelPackages = pkgs.linuxPackages_latest;
+  # 7.3.8 still hangs (2026-12-15, also with the GPU capped at 1500 MHz and
+  # with picom stopped), so 6.12 LTS is on trial against those hangs.
+  boot.kernelPackages = pkgs.linuxPackages_6_12;
 
   # ── Identity ────────────────────────────────────────────────────────────
   # home-manager resolves homeConfigurations."ch@tau" from this name. Change it
