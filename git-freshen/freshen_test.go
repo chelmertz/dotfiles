@@ -280,3 +280,26 @@ func TestEveryGitIsNonInteractive(t *testing.T) {
 		t.Errorf("GIT_SSH_COMMAND=%q lets ssh prompt", seen["GIT_SSH_COMMAND"])
 	}
 }
+
+// The hourly timer runs with --changes; before it, every run wrote ~280
+// records to the journal, almost all of them "current" or "upstream-gone"
+// lines identical to the previous hour's.
+func TestChangedKeepsOnlyWrites(t *testing.T) {
+	for _, c := range []struct {
+		r    record
+		want bool
+	}{
+		{record{status: "current", moved: "-"}, false},
+		{record{status: "upstream-gone", moved: "-"}, false},
+		{record{status: "diverged", moved: "-"}, false},
+		{record{status: "current", moved: "refs/heads/main"}, true},
+		{record{status: "fast-forwarded", moved: "refs/heads/x"}, true},
+		{record{status: "pruned", moved: "-"}, true},
+		{record{status: "failed", moved: "-"}, true},
+		{record{status: "unknown", moved: "-"}, true},
+	} {
+		if got := c.r.changed(); got != c.want {
+			t.Errorf("%+v: changed() = %v, want %v", c.r, got, c.want)
+		}
+	}
+}

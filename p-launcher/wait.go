@@ -220,6 +220,9 @@ func runWaits(s *Store, root string, dry bool, cfg tendCfg, live map[string]bool
 			}
 		}
 		if outcome == "" {
+			if !dry {
+				continue // still waiting: not news every ten minutes
+			}
 			fmt.Fprintf(stdout, "%-6s %-24s %s  wait %s\n", "wait", w.Project, w.URL, w.Cond)
 			continue
 		}

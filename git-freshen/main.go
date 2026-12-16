@@ -37,7 +37,7 @@ import (
 	"time"
 )
 
-const usage = `git-freshen [--dry-run] [ROOT...]
+const usage = `git-freshen [--dry-run] [--changes] [ROOT...]
 
 Fetch every clone under the roots, fast-forward what is provably a
 fast-forward, and remove finished linked worktrees. Nothing else is written.
@@ -45,11 +45,18 @@ fast-forward, and remove finished linked worktrees. Nothing else is written.
 --dry-run still fetches. Fetching writes only remote-tracking refs and can
 change no working tree, so a dry run that skipped it would report stale
 behind-counts, which is the one thing the report is for. What --dry-run
-withholds is every local-branch write and every worktree removal. It is the
-only flag; the two machine-dependent knobs are environment variables
-(GIT_FRESHEN_JOBS, default 8, and GIT_FRESHEN_TIMEOUT in seconds, default 45).
+withholds is every local-branch write and every worktree removal.
 
-Stdout is one tab-separated record per checkout and nothing else; stderr
+--changes prints only the records of checkouts this run wrote to or failed to
+write to (fast-forwarded, pruned, failed, unknown, or any ref in moved). The
+hourly timer uses it so the journal holds what changed, not the same 200
+records every hour; run without it to see every checkout.
+
+The two machine-dependent knobs are environment variables (GIT_FRESHEN_JOBS,
+default 8, and GIT_FRESHEN_TIMEOUT in seconds, default 45).
+
+Stdout is one tab-separated record per checkout (per changed one under
+--changes) and nothing else; stderr
 carries the header and the tally.
 
   status  path  branch  ahead  behind  upstream  fetch  moved  note
@@ -83,6 +90,7 @@ var defaultRoots = []string{"code/github", "code/gitlab", "code/matchi", "p"}
 
 type config struct {
 	dryRun  bool
+	changes bool
 	timeout time.Duration
 	home    string
 	now     time.Time
@@ -108,6 +116,8 @@ func run(args []string) int {
 		switch a := args[i]; {
 		case a == "--dry-run":
 			cfg.dryRun = true
+		case a == "--changes":
+			cfg.changes = true
 		case a == "--help" || a == "-h":
 			fmt.Print(usage)
 			return 0
@@ -115,7 +125,7 @@ func run(args []string) int {
 			roots = append(roots, args[i+1:]...)
 			i = len(args)
 		case strings.HasPrefix(a, "-"):
-			return die("unknown flag %s; the only flag is --dry-run (see --help)", a)
+			return die("unknown flag %s; see --help", a)
 		default:
 			roots = append(roots, a)
 		}
@@ -158,7 +168,9 @@ func run(args []string) int {
 	tally := map[string]int{}
 	fetchFailed := 0
 	for _, r := range recs {
-		lines = append(lines, r.String())
+		if !cfg.changes || r.changed() {
+			lines = append(lines, r.String())
+		}
 		tally[r.status]++
 		if r.fetch == "failed" {
 			fetchFailed++

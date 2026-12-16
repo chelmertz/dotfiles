@@ -15,10 +15,10 @@ in
     Service = {
       Type = "oneshot";
       # No Environment=PATH: the wrapper carries what the binary forks.
-      ExecStart = "${pkgs.lib.getExe git-freshen}";
-      # The records go to stdout and the tally to stderr, so the journal holds
-      # both and `journalctl --user -u git-freshen` is the run log. Records are
-      # tab-separated and sorted, so two runs can be diffed.
+      ExecStart = "${pkgs.lib.getExe git-freshen} --changes";
+      # --changes keeps only the records of checkouts this run wrote to; the
+      # tally on stderr still counts every status. The full per-checkout list
+      # is on demand: `git-freshen --dry-run | column -t`.
       StandardOutput = "journal";
     };
   };

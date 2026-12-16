@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"slices"
 	"strings"
 	"testing"
@@ -161,7 +162,7 @@ func TestTendApplyRecords(t *testing.T) {
 	ds := []decision{
 		{Link: tendLink{ID: 1, URL: "https://github.com/o/r/pull/1", Project: "m/a"}, Kind: "act", Reason: "changes requested"},
 	}
-	if err := tendApply(s, root, ds, deps); err != nil {
+	if err := tendApply(s, root, ds, deps, io.Discard); err != nil {
 		t.Fatal(err)
 	}
 	if len(launched) != 1 || !strings.HasPrefix(launched[0], root+"/m/a|p:m/a|") {
@@ -181,10 +182,10 @@ func TestTendApplyRecords(t *testing.T) {
 	}
 	// notify: once per activity burst
 	ds = []decision{{Link: tendLink{ID: 1, URL: "https://github.com/o/r/pull/1", Project: "m/a", LastUpdated: now}, Kind: "notify", Reason: "changes requested", Why: "live session"}}
-	if err := tendApply(s, root, ds, deps); err != nil {
+	if err := tendApply(s, root, ds, deps, io.Discard); err != nil {
 		t.Fatal(err)
 	}
-	if err := tendApply(s, root, ds, deps); err != nil {
+	if err := tendApply(s, root, ds, deps, io.Discard); err != nil {
 		t.Fatal(err)
 	}
 	if len(notified) != 1 || !strings.Contains(notified[0], "o/r#1") || !strings.Contains(notified[0], "live session") {
@@ -193,7 +194,7 @@ func TestTendApplyRecords(t *testing.T) {
 	// new activity after the notification → notify again
 	ds[0].Link.LastUpdated = now.Add(time.Hour)
 	deps.now = now.Add(2 * time.Hour)
-	if err := tendApply(s, root, ds, deps); err != nil {
+	if err := tendApply(s, root, ds, deps, io.Discard); err != nil {
 		t.Fatal(err)
 	}
 	if len(notified) != 2 {
@@ -248,5 +249,58 @@ func TestRunTendDailyCapAndMaxPerRun(t *testing.T) {
 	}
 	if got["act"] != 2 || got["max"] != 1 || got["cap"] != 2 {
 		t.Fatalf("act/max/cap = %d/%d/%d, want 2/1/2:\n%s", got["act"], got["max"], got["cap"], out.String())
+	}
+}
+
+// The timer runs tend every ten minutes, and printing every decision put ~40k
+// "skip ... (not open)" lines a day into the journal. A real run prints what
+// it launched or notified; a run with nothing new prints nothing.
+func TestRunTendPrintsOnlyWhatItDid(t *testing.T) {
+	s := openTestStore(t)
+	root := t.TempDir()
+	mk(t, root, "m/a")
+	if err := s.UpsertProjects(found("m/a")); err != nil {
+		t.Fatal(err)
+	}
+	now := ts("2026-09-07T14:00:00Z")
+	for i, open := range []bool{true, false} {
+		url := fmt.Sprintf("https://github.com/o/r/pull/%d", i+1)
+		if err := s.AddLink("m/a", url); err != nil {
+			t.Fatal(err)
+		}
+		merged := 0
+		if !open {
+			merged = 1
+		}
+		if _, err := s.db.Exec(`update link set author = 'me', last_commenter = 'jd', action_needed = 1, merged = ?,
+			detail = 'changes requested', github_updated_at = ? where url = ?`, merged, now.Add(-10*time.Minute).UTC().Format(time.RFC3339), url); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.kvSet("tend.enabled", "1"); err != nil {
+		t.Fatal(err)
+	}
+	deps := tendDeps{now: now, me: "me", launch: func(dir, tag, prompt string) error { return nil }, notify: func(string) {}}
+	var out strings.Builder
+	if err := runTend(s, root, false, 2, deps, nil, &out); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.TrimSpace(out.String()); !strings.HasPrefix(got, "act ") || strings.Contains(got, "\n") || !strings.Contains(got, "/pull/1") {
+		t.Fatalf("first run should print the one launch only:\n%s", got)
+	}
+	out.Reset()
+	deps.now = now.Add(10 * time.Minute)
+	if err := runTend(s, root, false, 2, deps, nil, &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.Len() != 0 {
+		t.Fatalf("a run with nothing new printed:\n%s", out.String())
+	}
+	out.Reset()
+	if err := runTend(s, root, true, 2, deps, nil, &out); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "(not open)") {
+		t.Fatalf("--dry-run must still show every decision:\n%s", out.String())
 	}
 }

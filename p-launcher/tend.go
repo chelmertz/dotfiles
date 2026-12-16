@@ -149,8 +149,10 @@ type tendDeps struct {
 }
 
 // tendApply performs decisions: act launches a session and records the
-// round; notify raises one notification per activity burst.
-func tendApply(s *Store, root string, ds []decision, d tendDeps) error {
+// round; notify raises one notification per activity burst. It prints one
+// line per launch or notification actually sent, so the timer's journal holds
+// what tend did and nothing else; `tend --dry-run` prints every decision.
+func tendApply(s *Store, root string, ds []decision, d tendDeps, stdout io.Writer) error {
 	nowS := d.now.UTC().Format(time.RFC3339)
 	var firstErr error
 	for _, x := range ds {
@@ -175,6 +177,7 @@ func tendApply(s *Store, root string, ds []decision, d tendDeps) error {
 			if err := s.RecordSessionEvent(SessionEvent{SessionID: "tend:" + strconv.FormatInt(x.Link.ID, 10), Path: x.Link.Project, Cwd: dir, Kind: "tend", Detail: x.Link.URL}); err != nil {
 				return err
 			}
+			printDecision(stdout, x)
 		case "notify":
 			var notified string
 			if err := s.db.QueryRow(`select coalesce(notified_at,'') from link where id = ?`, x.Link.ID).Scan(&notified); err != nil {
@@ -187,6 +190,7 @@ func tendApply(s *Store, root string, ds []decision, d tendDeps) error {
 			if _, err := s.db.Exec(`update link set notified_at = ? where id = ?`, nowS, x.Link.ID); err != nil {
 				return err
 			}
+			printDecision(stdout, x)
 		}
 	}
 	return firstErr
@@ -324,17 +328,21 @@ func runTend(s *Store, root string, dry bool, max int, d tendDeps, lastComment f
 			ds[i].Kind, ds[i].Why = "notify", "max per run"
 		}
 	}
-	for _, x := range ds {
-		why := x.Why
-		if why != "" {
-			why = "  (" + why + ")"
-		}
-		fmt.Fprintf(stdout, "%-6s %-24s %s  %s%s\n", x.Kind, x.Link.Project, x.Link.URL, x.Reason, why)
-	}
 	if dry {
+		for _, x := range ds {
+			printDecision(stdout, x)
+		}
 		return nil
 	}
-	return tendApply(s, root, ds, d)
+	return tendApply(s, root, ds, d, stdout)
+}
+
+func printDecision(w io.Writer, x decision) {
+	why := x.Why
+	if why != "" {
+		why = "  (" + why + ")"
+	}
+	fmt.Fprintf(w, "%-6s %-24s %s  %s%s\n", x.Kind, x.Link.Project, x.Link.URL, x.Reason, why)
 }
 
 // ghLastComment returns the body of the newest comment on a PR, looking at

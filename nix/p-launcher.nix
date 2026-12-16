@@ -58,8 +58,9 @@ in
     Service = {
       Type = "oneshot";
       # refresh first, then let tend decide; tend is inert until
-      # `p-launcher kv set tend.enabled 1`, but its decisions land in the
-      # journal either way (journalctl --user -u p-launcher-links).
+      # `p-launcher kv set tend.enabled 1`. The journal gets one line per
+      # session tend launched or notification it sent; `p-launcher tend
+      # --dry-run` prints every decision and why, on demand.
       ExecStart = pkgs.writeShellScript "p-launcher-links" ''
         ${p-launcher}/bin/p-launcher links refresh
         ${p-launcher}/bin/p-launcher tend

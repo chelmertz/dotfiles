@@ -19,6 +19,17 @@ func (r record) String() string {
 	return strings.Join([]string{r.status, r.path, r.branch, r.ahead, r.behind, r.upstream, r.fetch, r.moved, r.note}, "\t")
 }
 
+// changed reports whether this run wrote to the checkout, or tried to and
+// could not: the records --changes keeps. A steady state (current,
+// upstream-gone, diverged, ...) repeats every run and is left to the tally.
+func (r record) changed() bool {
+	switch r.status {
+	case "fast-forwarded", "would-ff", "pruned", "would-prune", "failed", "unknown":
+		return true
+	}
+	return r.moved != "-"
+}
+
 // addMoved accumulates the refs this run advanced. Keeping it a field rather
 // than prose in the note is what lets a later run be diffed against this one.
 func (r *record) addMoved(ref string) {
