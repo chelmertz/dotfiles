@@ -5,4 +5,4 @@ if ! pidof gvim > /dev/null; then
     gvim ~/sync/scratchpad.md
 fi
 
-i3-msg '[instance="gvim"] scratchpad show, resize set 1400 800'
+i3-msg -q '[instance="gvim"] scratchpad show, resize set 1400 800'

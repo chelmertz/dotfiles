@@ -1,6 +1,7 @@
 { pkgs, ... }:
 let
-  # git-freshen fetches every clone under ~/code and ~/p, fast-forwards what
+  # git-freshen refreshes the tracked branches of every clone under ~/code and
+  # ~/p (one ls-remote per remote URL, idle clones daily), fast-forwards what
   # can be fast-forwarded and removes finished worktrees. Its package comment
   # documents the rule it keeps (no write that is not a proven fast-forward);
   # its Go tests run in the package build, so a failing test fails the switch.
@@ -20,6 +21,16 @@ in
       # tally on stderr still counts every status. The full per-checkout list
       # is on demand: `git-freshen --dry-run | column -t`.
       StandardOutput = "journal";
+      # Background work: the desktop wins every contest for CPU and disk. The
+      # memory cap mostly binds page cache - reading 260 repositories' packs
+      # once charged 3-6G to this unit and pushed the desktop's cache out -
+      # while the git processes themselves peak near 120M each, 8 at a time.
+      # MemoryMax, not MemoryHigh: the latter throttles instead of reclaiming
+      # and kills, and can park the run forever.
+      CPUWeight = 20;
+      IOWeight = 20;
+      MemoryMax = "1500M";
+      MemorySwapMax = 0;
     };
   };
 
@@ -32,8 +43,9 @@ in
       # systemd user environment, which is already how it is set here.
       OnBootSec = "5m";
       OnUnitActiveSec = "1h";
-      # 205 checkouts is 205 connections to github and gitlab in a burst; the
-      # jitter keeps successive runs from arriving on the same second.
+      # Each run still opens one connection per distinct remote of the clones
+      # due a check (about 25 hourly, ~140 once a day); the jitter keeps
+      # successive runs from arriving on the same second.
       RandomizedDelaySec = "5m";
       Persistent = true;
     };

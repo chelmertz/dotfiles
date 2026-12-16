@@ -1,5 +1,6 @@
-// git-freshen fetches every clone under the work roots, fast-forwards what can
-// be fast-forwarded, and removes linked worktrees that are finished with, so
+// git-freshen refreshes the tracked branches of every clone under the work
+// roots (see sync.go for what it fetches and how rarely), fast-forwards what
+// can be fast-forwarded, and removes linked worktrees that are finished with, so
 // entering a repo never starts with `git fetch` and a decision, and finished
 // worktrees do not pile up on disk.
 //
@@ -39,8 +40,11 @@ import (
 
 const usage = `git-freshen [--dry-run] [--changes] [ROOT...]
 
-Fetch every clone under the roots, fast-forward what is provably a
-fast-forward, and remove finished linked worktrees. Nothing else is written.
+Refresh the tracked branches of every clone under the roots, fast-forward
+what is provably a fast-forward, and remove finished linked worktrees.
+Nothing else is written. Each remote URL is asked for its branch tips once
+per run; a clone fetches only the branches it tracks, and only when they
+moved. A clone where nobody moved HEAD in 14 days is checked once a day.
 
 --dry-run still fetches. Fetching writes only remote-tracking refs and can
 change no working tree, so a dry run that skipped it would report stale
@@ -73,6 +77,7 @@ status is one of:
   diverged        ahead *and* behind; needs a rebase you must do yourself
   blocked         behind, but dirty / mid-rebase / someone is working in it
   upstream-gone   tracks a branch deleted from the remote, usually a merged PR
+  idle            nobody moved HEAD here in 14 days; checked once a day
   no-upstream     tracks nothing
   detached        no branch checked out
   pruned          a finished linked worktree was removed (its branch is kept)
@@ -200,20 +205,54 @@ func run(args []string) int {
 	return 0
 }
 
-// all runs both passes. Pruning waits for every fetch, because "merged" is
-// read from remote-tracking refs the first pass refreshes, and because a
-// worktree must not be removed while another worker is fast-forwarding it. A
-// clone whose fetch failed prunes nothing that run: its refs are stale, and
-// merged-ness read from stale refs is a guess.
+// all runs both passes over the clones due a check this run. The first syncs
+// each clone's remote-tracking refs once (linked worktrees share them) and
+// judges every checkout. Pruning waits for every sync, because "merged" is
+// read from those refs, and because a worktree must not be removed while
+// another worker is fast-forwarding it. A clone whose sync failed prunes
+// nothing that run: its refs are stale, and merged-ness read from stale refs
+// is a guess. A clone not due is reported as idle and not touched.
 func (c config) all(repos []string, jobs int) map[string]record {
+	groups := map[string][]string{}
+	for _, repo := range repos {
+		dir := git(repo, "rev-parse", "--path-format=absolute", "--git-common-dir")
+		if dir == "" {
+			dir = repo // not a usable checkout; freshen says so
+		}
+		groups[dir] = append(groups[dir], repo)
+	}
+	dirs := make([]string, 0, len(groups))
+	for d := range groups {
+		dirs = append(dirs, d)
+	}
+	sort.Strings(dirs)
+
 	recs := map[string]record{}
 	var mu sync.Mutex
 	add := func(r record) { mu.Lock(); recs[r.path] = r; mu.Unlock() }
-	forEach(repos, jobs, func(repo string) { add(c.freshen(repo)) })
 	fetched := map[string]bool{}
-	for _, repo := range repos {
-		fetched[repo] = recs[c.rel(repo)].fetch == "ok"
-	}
+	var rs remotes
+	forEach(dirs, jobs, func(dir string) {
+		if !c.due(dir, groups[dir]) {
+			for _, repo := range groups[dir] {
+				add(record{status: "idle", path: c.rel(repo), branch: "-", ahead: "-", behind: "-", upstream: "-", fetch: "-", moved: "-",
+					note: "unused for 14d+, checked daily"})
+			}
+			return
+		}
+		ok := c.sync(groups[dir][0], &rs)
+		// Marked even when the sync failed: a deleted repository or a broken
+		// remote on an idle clone is then retried daily, not hourly.
+		if !c.dryRun {
+			c.markChecked(dir)
+		}
+		for _, repo := range groups[dir] {
+			add(c.freshen(repo, ok))
+			mu.Lock()
+			fetched[repo] = ok
+			mu.Unlock()
+		}
+	})
 	forEach(repos, jobs, func(repo string) {
 		if !fetched[repo] {
 			return

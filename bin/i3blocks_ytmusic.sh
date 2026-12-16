@@ -2,7 +2,7 @@
 
 # The YouTube Music app window is the only Chromium on this machine, so its
 # MPRIS player (chromium.instance<pid>) is the one `--player chromium` matches.
-status=$(playerctl --player chromium status)
+status=$(playerctl --player chromium status 2>/dev/null)
 
 [ $? -ne 0 ] && exit 0
 [ "Stopped" = "$status" ] && exit 0

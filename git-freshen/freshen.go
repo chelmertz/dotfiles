@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -53,27 +52,17 @@ func git(repo string, args ...string) string {
 	return out
 }
 
-func (c config) freshen(repo string) record {
+// freshen judges one checkout against remote-tracking refs that sync has
+// already refreshed for its clone; fetched says whether that succeeded.
+func (c config) freshen(repo string, fetched bool) record {
 	r := record{path: c.rel(repo), branch: "-", ahead: "-", behind: "-", upstream: "-", fetch: "ok", moved: "-", note: "-"}
+	if !fetched {
+		r.fetch = "failed"
+	}
 	emit := func(status, note string) record { r.status, r.note = status, note; return r }
 
 	if _, ok := gitq(repo, "rev-parse", "--is-inside-work-tree"); !ok {
 		return emit("skip", "not a usable checkout")
-	}
-
-	// --prune drops remote-tracking refs for branches deleted upstream, which
-	// is what keeps a merged PR's branch from lingering as a live-looking ref,
-	// and what lets prune.go tell a merged worktree branch by its [gone]
-	// upstream. --no-tags: tag traffic is the bulk of a fetch on a
-	// release-heavy repo and nothing here reads tags.
-	//
-	// The origin retry is not belt-and-braces. `--all` fails if any one remote
-	// fails, and a long-lived clone collects dead remotes - a decommissioned
-	// heroku, a deleted fork. One of those marked nine repositories "fetch
-	// failed" on the first real run while origin had fetched cleanly, which
-	// would only have taught the reader to ignore the warning.
-	if !c.fetch(repo, "--all") && !c.fetch(repo, "origin") {
-		r.fetch = "failed"
 	}
 
 	c.advanceUncheckedMain(repo, &r)
@@ -131,21 +120,15 @@ func (c config) freshen(repo string) record {
 		r.addMoved(branch)
 		return emit("would-ff", "-")
 	}
-	if _, ok := gitq(repo, "merge", "--ff-only", "@{u}"); !ok {
+	// The reflog action marks this move as git-freshen's, so lastUse does not
+	// read it as someone working in the clone.
+	ff := exec.Command("git", "-C", repo, "merge", "--ff-only", "--quiet", "@{u}")
+	ff.Env = append(os.Environ(), "GIT_REFLOG_ACTION="+reflogAction)
+	if ff.Run() != nil {
 		return emit("failed", "merge --ff-only refused it")
 	}
 	r.addMoved(branch)
 	return emit("fast-forwarded", "-")
-}
-
-func (c config) fetch(repo, remote string) bool {
-	ctx, cancel := context.WithTimeout(context.Background(), c.timeout)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "git", "-C", repo, "fetch", remote, "--prune", "--no-tags", "--quiet")
-	if remote == "--all" {
-		cmd = exec.CommandContext(ctx, "git", "-C", repo, "fetch", "--all", "--prune", "--no-tags", "--quiet")
-	}
-	return cmd.Run() == nil
 }
 
 // advanceUncheckedMain fast-forwards local main/master by writing the ref
@@ -177,7 +160,7 @@ func (c config) advanceUncheckedMain(repo string, r *record) {
 		}
 		if c.dryRun {
 			r.addMoved(b)
-		} else if _, ok := gitq(repo, "update-ref", "-m", "git-freshen: fast-forward", "refs/heads/"+b, remote, local); ok {
+		} else if _, ok := gitq(repo, "update-ref", "-m", reflogAction+": fast-forward", "refs/heads/"+b, remote, local); ok {
 			r.addMoved(b)
 		} else {
 			r.addMoved(b + "(failed)")

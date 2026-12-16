@@ -496,8 +496,19 @@ in
       name = "slack";
       paths = [ slack ];
       buildInputs = [ makeWrapper ];
+      # Slack logs every service-worker and API-queue event to stdout, ~18k
+      # lines a day into the X session's journal, and writes the same lines
+      # to ~/.config/Slack/logs itself, so its stdout and stderr are dropped.
+      # The .desktop file named the unwrapped binary by store path, so menu
+      # launches skipped this wrapper (and --no-sandbox) entirely; it is
+      # rewritten to point here.
       postBuild = ''
-        wrapProgram $out/bin/slack --add-flags "--no-sandbox"
+        wrapProgram $out/bin/slack --add-flags "--no-sandbox" --run 'exec >/dev/null 2>&1'
+        desktop=$out/share/applications/slack.desktop
+        src=$(readlink -f $desktop)
+        rm $desktop
+        sed "s|^Exec=[^ ]*/bin/slack|Exec=$out/bin/slack|" $src > $desktop
+        grep -q "^Exec=$out/bin/slack" $desktop
       '';
     })
     (weechat.override {
