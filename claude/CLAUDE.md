@@ -118,6 +118,15 @@ project is a note the next project pays for again.
   a firewall, not a shaper — throttle at the tool instead (`rsync --bwlimit`).
   Disk fullness and inode exhaustion are filesystem quotas, not cgroup
   controls; the guard there is a `df` precheck or `nix-collect-garbage`.
+- **A manual `nixos-rebuild` on tau can downgrade it.** Nightly
+  `system.autoUpgrade` builds with `--update-input nixpkgs-stable
+  --no-write-lock-file`, so the machine runs ahead of `nix/flake.lock` on
+  main; a rebuild from main rolls stable back to the lock's date. On
+  2026-12-15 that took Firefox 162 -> 160, and the nixpkgs wrapper's
+  `MOZ_ALLOW_DOWNGRADE=1` let 160 open the profile silently: extension storage
+  broke and every page load hung behind a request-blocking extension. Before a
+  manual rebuild, compare `readlink /run/current-system` (its nixpkgs date)
+  with the lock, and bump the lock first if it is older.
 - **tau's system is nixos-26.05; never put a nixos-unstable graphics driver
   into it.** `hardware.graphics.package` from unstable evaluated, was cached
   and built, and then every program loading it failed on `GLIBC_2.43 not
