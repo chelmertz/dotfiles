@@ -29,6 +29,12 @@ const (
 	// reflogAction marks git-freshen's own HEAD moves, so they never count as
 	// someone using the clone.
 	reflogAction = "git-freshen"
+	// refetchFile, in the common git dir, records the last --refetch repair.
+	refetchFile  = "git-freshen-refetched"
+	refetchEvery = 7 * 24 * time.Hour
+	// tmpStaleAfter is well past the longest fetch: c.timeout, or ten times
+	// it for a refetch.
+	tmpStaleAfter = 12 * time.Hour
 )
 
 // lsRemote is one remote URL's branch tips and default branch, fetched at
@@ -36,6 +42,7 @@ const (
 type lsRemote struct {
 	once  sync.Once
 	ok    bool
+	why   string            // first line of git's complaint when !ok
 	heads map[string]string // branch name -> sha
 	head  string            // default branch name, "" if unknown
 }
@@ -61,6 +68,7 @@ func (rs *remotes) get(c config, repo, remote, url string) *lsRemote {
 		defer cancel()
 		out, err := exec.CommandContext(ctx, "git", "-C", repo, "ls-remote", "--symref", remote, "HEAD", "refs/heads/*").Output()
 		if err != nil {
+			l.why = "ls-remote: " + complaint(err)
 			return
 		}
 		l.ok, l.heads = true, map[string]string{}
@@ -125,8 +133,10 @@ func lastUse(checkout string) (time.Time, bool) {
 // branch - and leaves the rest of the remote alone. A tracked branch the
 // remote no longer has loses its tracking ref, which is what `fetch --prune`
 // did and what makes a merged PR's branch read as [gone]. It reports false
-// when any remote it needed could not be asked or fetched from.
-func (c config) sync(repo string, rs *remotes) bool {
+// when any remote it needed could not be asked or fetched from, with git's
+// reason.
+func (c config) sync(repo string, rs *remotes) (bool, string) {
+	c.removeStaleTmp(repo)
 	want := map[string]map[string]bool{} // remote -> branches
 	add := func(remote, branch string) {
 		if want[remote] == nil {
@@ -145,7 +155,7 @@ func (c config) sync(repo string, rs *remotes) bool {
 	if _, ok := gitq(repo, "remote", "get-url", "origin"); ok {
 		add("origin", "")
 	}
-	ok := true
+	ok, why := true, ""
 	for remote, branches := range want {
 		url, found := gitq(repo, "remote", "get-url", remote)
 		if !found {
@@ -153,7 +163,7 @@ func (c config) sync(repo string, rs *remotes) bool {
 		}
 		l := rs.get(c, repo, remote, url)
 		if !l.ok {
-			ok = false
+			ok, why = false, remote+": "+l.why
 			continue
 		}
 		if l.head != "" {
@@ -171,18 +181,111 @@ func (c config) sync(repo string, rs *remotes) bool {
 				refspecs = append(refspecs, "+refs/heads/"+b+":"+tracking)
 			}
 		}
-		if len(refspecs) > 0 && !c.fetchRefs(repo, remote, refspecs) {
-			ok = false
+		if len(refspecs) > 0 {
+			if err := c.fetchRefs(repo, remote, refspecs); err != "" {
+				ok, why = false, remote+": "+err
+			}
 		}
 	}
-	return ok
+	return ok, why
 }
 
-func (c config) fetchRefs(repo, remote string, refspecs []string) bool {
-	ctx, cancel := context.WithTimeout(context.Background(), c.timeout)
+// fetchRefs fetches the refspecs and returns "" or git's reason for failing.
+//
+// A pack that index-pack cannot resolve ("pack has 1 unresolved delta") means
+// the clone told the server it had an object it cannot actually produce, so
+// the server sent a thin pack against a base that is not there. Retrying the
+// same negotiation fails the same way forever: webapp did so every hour for a
+// month. --refetch skips negotiation and downloads the refs' objects whole,
+// which is expensive, so it is tried at most once per refetchEvery per clone.
+func (c config) fetchRefs(repo, remote string, refspecs []string) string {
+	why := c.fetchOnce(repo, remote, refspecs, false)
+	if why == "" || !brokenPack(why) {
+		return why
+	}
+	marker := filepath.Join(commonDir(repo), refetchFile)
+	if info, err := os.Stat(marker); err == nil && c.now.Sub(info.ModTime()) < refetchEvery {
+		return why + " (refetch tried " + info.ModTime().Format("2006-01-02") + ")"
+	}
+	if err := os.WriteFile(marker, nil, 0o644); err == nil {
+		_ = os.Chtimes(marker, c.now, c.now)
+	}
+	if again := c.fetchOnce(repo, remote, refspecs, true); again != "" {
+		return "refetch: " + again
+	}
+	return ""
+}
+
+func (c config) fetchOnce(repo, remote string, refspecs []string, refetch bool) string {
+	timeout := c.timeout
+	args := []string{"-C", repo, "fetch", "--no-tags", "--quiet", "--no-write-fetch-head"}
+	if refetch {
+		args = append(args, "--refetch")
+		timeout *= 10 // a whole history, not an increment
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	args := append([]string{"-C", repo, "fetch", "--no-tags", "--quiet", "--no-write-fetch-head", remote}, refspecs...)
-	return exec.CommandContext(ctx, "git", args...).Run() == nil
+	_, err := exec.CommandContext(ctx, "git", append(append(args, remote), refspecs...)...).Output()
+	if err == nil {
+		return ""
+	}
+	if ctx.Err() != nil {
+		return "timed out after " + timeout.String()
+	}
+	return complaint(err)
+}
+
+func brokenPack(why string) bool {
+	for _, s := range []string{"unresolved delta", "index-pack", "did not send all necessary objects", "bad object", "missing blob"} {
+		if strings.Contains(why, s) {
+			return true
+		}
+	}
+	return false
+}
+
+// complaint is the most useful line git wrote to stderr: the first "fatal:"
+// or "error:" line, else the first line, else the exit status.
+func complaint(err error) string {
+	ee, ok := err.(*exec.ExitError)
+	if !ok {
+		return err.Error()
+	}
+	lines := strings.Split(strings.TrimSpace(string(ee.Stderr)), "\n")
+	for _, l := range lines {
+		if strings.HasPrefix(l, "fatal: ") || strings.HasPrefix(l, "error: ") || strings.HasPrefix(l, "ERROR: ") {
+			return strings.TrimSpace(l)
+		}
+	}
+	if lines[0] != "" {
+		return strings.TrimSpace(lines[0])
+	}
+	return err.Error()
+}
+
+// removeStaleTmp deletes the tmp_* files a dying index-pack leaves in the
+// pack directory. git never cleans them up outside gc, and webapp collected
+// 2079 of them, 15G, one per failed hourly fetch. Only files older than
+// tmpStaleAfter go: no fetch here runs that long, so one in progress - ours or
+// anyone's - is never touched.
+func (c config) removeStaleTmp(repo string) {
+	dir := filepath.Join(commonDir(repo), "objects", "pack")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		if !strings.HasPrefix(e.Name(), "tmp_") || e.IsDir() {
+			continue
+		}
+		if info, err := e.Info(); err == nil && c.now.Sub(info.ModTime()) > tmpStaleAfter && !c.dryRun {
+			_ = os.Remove(filepath.Join(dir, e.Name()))
+		}
+	}
+}
+
+func commonDir(repo string) string {
+	return git(repo, "rev-parse", "--path-format=absolute", "--git-common-dir")
 }
 
 func (c config) markChecked(commonDir string) {

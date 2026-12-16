@@ -240,7 +240,10 @@ func (c config) all(repos []string, jobs int) map[string]record {
 			}
 			return
 		}
-		ok := c.sync(groups[dir][0], &rs)
+		ok, why := c.sync(groups[dir][0], &rs)
+		if !ok {
+			fmt.Fprintf(os.Stderr, "git-freshen: %s: %s\n", c.rel(filepath.Dir(dir)), why)
+		}
 		// Marked even when the sync failed: a deleted repository or a broken
 		// remote on an idle clone is then retried daily, not hourly.
 		if !c.dryRun {

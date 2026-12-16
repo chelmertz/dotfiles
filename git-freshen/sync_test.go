@@ -1,7 +1,9 @@
 package main
 
 import (
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -143,5 +145,87 @@ func TestIdleFailingRemoteIsRetriedDaily(t *testing.T) {
 	}
 	if r := at(time.Hour); r.status != "idle" {
 		t.Fatalf("an hour later: want idle, got %+v", r)
+	}
+}
+
+// A dying index-pack leaves tmp_pack_* behind and git cleans it only in gc;
+// webapp held 2079 of them, 15G. Old ones go, a fresh one may belong to a
+// fetch in progress and stays.
+func TestStaleTmpPacksAreRemoved(t *testing.T) {
+	home, origin, _, _ := countingOrigin(t)
+	dir := cloneVia(t, home, origin, "a")
+	pack := filepath.Join(dir, ".git", "objects", "pack")
+	stale, fresh := filepath.Join(pack, "tmp_pack_old"), filepath.Join(pack, "tmp_pack_new")
+	for _, p := range []string{stale, fresh} {
+		write(t, p)
+	}
+	old := time.Now().Add(-tmpStaleAfter - time.Hour)
+	if err := os.Chtimes(stale, old, old); err != nil {
+		t.Fatal(err)
+	}
+	(config{home: home, now: time.Now(), timeout: 30 * time.Second, dryRun: true}).all([]string{dir}, 1)
+	if !exists(stale) {
+		t.Fatal("dry run removed a file")
+	}
+	(config{home: home, now: time.Now(), timeout: 30 * time.Second}).all([]string{dir}, 1)
+	if exists(stale) || !exists(fresh) {
+		t.Fatalf("stale left: %v, fresh removed: %v", exists(stale), !exists(fresh))
+	}
+}
+
+// The webapp failure, reproduced: the clone advertises a commit whose blob it
+// has lost, the server sends a thin pack deltified against that blob, and
+// index-pack cannot resolve it. A plain fetch fails the same way every time;
+// one --refetch repairs the clone, and a failed repair is not retried hourly.
+func TestUnresolvableDeltaIsRepairedByRefetch(t *testing.T) {
+	home, origin, seed, log := countingOrigin(t)
+	dir := cloneVia(t, home, origin, "a")
+	body := strings.Repeat("line of text that compresses into a delta\n", 200)
+	if err := os.WriteFile(filepath.Join(dir, "big.txt"), []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitT(t, dir, "add", "big.txt")
+	gitT(t, dir, "commit", "-q", "-m", "big")
+	gitT(t, dir, "push", "-q", "origin", "main")
+	blob := gitOut(t, dir, "rev-parse", "HEAD:big.txt")
+	gitT(t, seed, "pull", "-q", "origin", "main")
+	if err := os.WriteFile(filepath.Join(seed, "big.txt"), []byte(body+"one more line\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitT(t, seed, "commit", "-q", "-am", "grow")
+	gitT(t, seed, "push", "-q", "origin", "main")
+	if err := os.Remove(filepath.Join(dir, ".git", "objects", blob[:2], blob[2:])); err != nil {
+		t.Fatalf("fixture: the blob should be loose: %v", err)
+	}
+	if err := exec.Command("git", "-C", dir, "fetch", "-q", "origin").Run(); err == nil {
+		t.Fatal("fixture: a plain fetch should fail on the missing delta base")
+	}
+	_ = uploads(t, log)
+
+	cfg := config{home: home, now: time.Now(), timeout: 30 * time.Second}
+	ok, why := cfg.sync(dir, &remotes{})
+	if !ok {
+		t.Fatalf("refetch should have repaired it: %s", why)
+	}
+	if got, want := gitOut(t, dir, "rev-parse", "origin/main"), gitOut(t, origin, "rev-parse", "main"); got != want {
+		t.Fatalf("origin/main %s, want %s", got, want)
+	}
+	if !exists(filepath.Join(dir, ".git", refetchFile)) {
+		t.Fatal("the repair was not recorded")
+	}
+}
+
+func TestComplaintPicksTheFatalLine(t *testing.T) {
+	err := exec.Command("sh", "-c", "echo 'remote: noise' >&2; echo 'fatal: pack has 1 unresolved delta' >&2; exit 128").Run()
+	var ee *exec.ExitError
+	if !errors.As(err, &ee) {
+		t.Fatal(err)
+	}
+	ee.Stderr = []byte("remote: noise\nfatal: pack has 1 unresolved delta\n")
+	if got := complaint(ee); got != "fatal: pack has 1 unresolved delta" {
+		t.Fatalf("%q", got)
+	}
+	if !brokenPack(complaint(ee)) {
+		t.Fatal("not recognised as a broken pack")
 	}
 }
