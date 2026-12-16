@@ -137,6 +137,7 @@ in
     ./audio.nix
     ./p-launcher.nix
     ./git-freshen.nix
+    ./budget-check.nix
     ./restic.nix
     ./thunderbird.nix
   ];

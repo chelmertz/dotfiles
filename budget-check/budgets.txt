@@ -1,0 +1,53 @@
+# Budgets for budget-check, one per line: kind key limit.
+#
+#   lines  <syslog identifier>  max journal lines in the window (24h)
+#   cpu    <user service>       max CPU time of the median run in the window
+#   mem    <user service>       max memory peak of the median run in the window
+#   disk   tmp-pack             tmp_* left in clones' pack dirs under ~/code, ~/p
+#   disk   docker-reclaimable   what `docker system df` says could be freed
+#
+# `lines *` covers every identifier without its own line. cpu and mem apply
+# only to the services named here: long-running daemons report one lifetime
+# total when they stop, which no per-run budget fits.
+#
+# The ratchet: after any fix that makes a unit quieter or cheaper, lower its
+# budget here to the new measured value plus a margin (`budget-check --report`
+# prints the measurements), so the regression that undoes it is caught the
+# next day. Never raise a budget to silence a violation without writing why.
+#
+# Seeded 2026-12-16 from the previous three days (max per day, median per
+# run) plus ~50%, except where a fix landed that night: those carry the
+# post-fix measurement plus a margin, and a comment.
+
+lines  *                   1000
+# Slack's console and the i3blocks playerctl poll used to be ~24k of these;
+# what remains peaked at ~1.5k/day.
+lines  xsession            2500
+# Per-PR decision lines went to --dry-run on 2026-12-16; was 44773/day.
+lines  p-launcher-links    400
+# --changes since 2026-12-16; was 6463/day.
+lines  git-freshen         800
+lines  systemd             7000
+lines  steam               5000
+lines  gdm-x-session       6500
+lines  claude-review       2300
+lines  blackbox_exporter   2200
+lines  dockerd-rootless    1500
+
+# 5.7-13 s and 82-168M after the 2026-12-16 rewrite; was ~55 s and ~965M.
+cpu    git-freshen         30s
+mem    git-freshen         400M
+cpu    p-launcher-links    8s
+mem    p-launcher-links    80M
+cpu    claude-review-tick  9s
+mem    claude-review-tick  150M
+cpu    obsidian-poll       9s
+mem    obsidian-poll       80M
+cpu    restic-backups-vps  120s
+mem    restic-backups-vps  2500M
+cpu    direnv-prune        15s
+mem    direnv-prune        1000M
+
+# Failed fetches used to leave ~26G here; git-freshen now removes them.
+disk   tmp-pack            1G
+disk   docker-reclaimable  16G
