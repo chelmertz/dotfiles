@@ -1257,13 +1257,18 @@ func TestTickLogsWhyItLeavesEachPR(t *testing.T) {
 	if err := w.h.tick(); err != nil {
 		t.Fatal(err)
 	}
+	// The steady answers a PR keeps until someone updates it went out on
+	// every tick too: 561 identical lines a day for three PRs.
+	for _, s := range []skip{skipBuried, skipAlreadyRan} {
+		w.h.leave(PR{Owner: "acme", Repo: "widgets", Number: 9}, s)
+	}
 	out := w.out.String()
 	if want := "leave https://github.com/acme/widgets/pull/2: " + string(skipNoSlot); !strings.Contains(out, want) {
 		t.Errorf("missing %q in:\n%s", want, out)
 	}
 	// The routine answers stay out of a real run's journal: one line per
 	// PR every tick was most of its volume.
-	for _, quiet := range []string{string(skipNotAccepted), "send https://", "link https://"} {
+	for _, quiet := range []string{string(skipNotAccepted), string(skipBuried), string(skipAlreadyRan), "send https://", "link https://"} {
 		if strings.Contains(out, quiet) {
 			t.Errorf("a real run logged %q:\n%s", quiet, out)
 		}

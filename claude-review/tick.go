@@ -772,9 +772,10 @@ func (h tickHost) startOwed(prs []EllyPR, running int) (held map[string]Hold, er
 
 // leave writes why tick leaves pr alone, "would leave" in a dry run.
 func (h tickHost) leave(pr PR, s skip) {
-	// The two answers nearly every PR gets every tick are left out of a
-	// real run's journal; a dry run still lists them.
-	if h.out == nil || (!h.dry && (s == skipNotAccepted || s == skipNothingOwed)) {
+	// The answers a PR keeps getting until someone updates it are left out
+	// of a real run's journal (561 identical lines a day for three PRs);
+	// `claude-review tick --dry-run` still lists them.
+	if h.out == nil || (!h.dry && (s == skipNotAccepted || s == skipNothingOwed || s == skipBuried || s == skipAlreadyRan)) {
 		return
 	}
 	verb := "leave"

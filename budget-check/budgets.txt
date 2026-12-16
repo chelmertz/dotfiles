@@ -30,7 +30,8 @@ lines  git-freshen         800
 lines  systemd             7000
 lines  steam               5000
 lines  gdm-x-session       6500
-lines  claude-review       2300
+# Steady "leave" reasons went to --dry-run on 2026-12-16; was ~1.5k/day.
+lines  claude-review       300
 lines  blackbox_exporter   2200
 lines  dockerd-rootless    1500
 
@@ -39,8 +40,11 @@ cpu    git-freshen         30s
 mem    git-freshen         400M
 cpu    p-launcher-links    8s
 mem    p-launcher-links    80M
-cpu    claude-review-tick  9s
-mem    claude-review-tick  150M
+# Per-tick GitHub reads memoised and the transcript index made incremental
+# on 2026-12-16: ~1.0s per dry tick, was ~6.6s; peaks of 1G were page cache
+# from re-reading 2.7G of transcripts every five minutes.
+cpu    claude-review-tick  3s
+mem    claude-review-tick  200M
 cpu    obsidian-poll       9s
 mem    obsidian-poll       80M
 cpu    restic-backups-vps  120s

@@ -290,13 +290,34 @@ func ghWrites(args []string) bool {
 
 // ghCounter wraps a Gh and counts its calls and timeouts, so a pass where
 // every call timed out can fail the unit.
+//
+// It also answers a repeated read from memory for the rest of the pass. One
+// tick asked GitHub 25 times for 11 distinct things (the same PR, its reviews
+// and its thread query up to four times each), and each `gh` is a process
+// start plus a keyring read: most of a tick's CPU. Any call that is not a
+// read empties the memory, so a read after a post sees the post.
 type ghCounter struct {
 	gh                     Gh
 	calls, timeouts, auths int
+	reads                  map[string]string
 }
 
 func (c *ghCounter) run(args ...string) (string, error) {
+	key := strings.Join(args, "\x00")
+	read := ghIsRead(args)
+	if out, ok := c.reads[key]; ok && read {
+		return out, nil
+	}
+	if !read {
+		c.reads = nil
+	}
 	out, err := c.gh(args...)
+	if read && err == nil {
+		if c.reads == nil {
+			c.reads = map[string]string{}
+		}
+		c.reads[key] = out
+	}
 	c.calls++
 	if errors.Is(err, errGhTimeout) || errors.Is(err, errGhUnknown) {
 		c.timeouts++
@@ -307,6 +328,35 @@ func (c *ghCounter) run(args ...string) (string, error) {
 		c.auths++
 	}
 	return out, err
+}
+
+// ghIsRead reports a `gh api` call that only reads: no method given, no
+// request body, and no fields - except a GraphQL query, which travels in a
+// field but changes nothing. Anything it cannot classify counts as a write.
+func ghIsRead(args []string) bool {
+	if len(args) == 0 || args[0] != "api" {
+		return false
+	}
+	graphql := false
+	for i, a := range args[1:] {
+		switch {
+		case a == "graphql":
+			graphql = true
+		case a == "-X" || a == "--method" || a == "--input" || strings.HasPrefix(a, "--method=") || strings.HasPrefix(a, "-X"):
+			return false
+		case a == "-f" || a == "-F" || a == "--field" || a == "--raw-field":
+			if !graphql {
+				return false
+			}
+			if v := args[1:][min(i+1, len(args)-2)]; strings.HasPrefix(v, "query=") {
+				q := strings.TrimSpace(strings.TrimPrefix(v, "query="))
+				if !strings.HasPrefix(q, "query") && !strings.HasPrefix(q, "{") {
+					return false
+				}
+			}
+		}
+	}
+	return true
 }
 
 // allTimedOut: at least one call, and none answered.

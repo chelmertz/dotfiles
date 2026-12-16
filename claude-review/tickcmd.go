@@ -147,7 +147,7 @@ func newTickHost(d Deps, cfg Config, l *Ledger, user string) tickHost {
 		sess:   d.Sessions,
 		exists: func(id ids.SessionID) bool { return d.SessionExists(d.ClaudeDir, id) },
 		sessionIndex: func() (map[string]SessionHit, error) {
-			return IndexSessions(d.ClaudeDir, isRoundSession)
+			return IndexSessionsCached(d.ClaudeDir, filepath.Join(filepath.Dir(LedgerPath(d.StateDir)), "session-index.json"), isRoundSession)
 		},
 		trust: d.Trust,
 		version: func() (string, error) {
