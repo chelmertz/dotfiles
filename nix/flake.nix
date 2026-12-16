@@ -344,6 +344,12 @@
               touch $out
             '';
 
+          # obsidian-poll's git counting and its silence; see checks/obsidian-poll.py.
+          obsidian-poll = pkgs.runCommand "obsidian-poll" { nativeBuildInputs = [ pkgs.python3 pkgs.git ]; } ''
+            python3 -I ${./checks/obsidian-poll.py} ${../bin/obsidian-poll}
+            touch $out
+          '';
+
           # The Thunderbird Shift+T todo host; see checks/thunderbird-todo.py.
           thunderbird-todo = pkgs.runCommand "thunderbird-todo" { nativeBuildInputs = [ pkgs.python3 ]; } ''
             python3 -I ${./checks/thunderbird-todo.py} ${../thunderbird/obsidian-todo-host.py}

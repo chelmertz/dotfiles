@@ -117,20 +117,32 @@ def find_git_repos():
     return repos
 
 
-def git_commit_count_for_day(repo, date):
-    """Count commits for a repo on a given logical day (04:00→04:00)."""
-    start = f"{date}T04:00"
-    end = f"{date + timedelta(days=1)}T04:00"
+def head_moved_since(repo, ts):
+    """False when HEAD's reflog was last written before ts. A commit dated
+    inside the window can only be reachable from HEAD if HEAD moved after it
+    was made, which writes the reflog, so such a repo has nothing to count.
+    No reflog: unknown, so look."""
+    try:
+        return (repo / ".git" / "logs" / "HEAD").stat().st_mtime >= ts
+    except OSError:
+        return True
+
+
+def git_commit_days(repo, start, end):
+    """Commits per logical day (04:00->04:00) in [start, end), from one
+    `git log` over the whole window."""
     result = subprocess.run(
-        ["git", "-C", str(repo), "rev-list", "--count",
-         f"--after={start}", f"--before={end}",
-         f"--author={GIT_AUTHOR_EMAIL}",
-         "--no-merges", "HEAD"],
-        capture_output=True, text=True, timeout=5
+        ["git", "-C", str(repo), "log", "--format=%ct",
+         f"--after={start.isoformat()}", f"--before={end.isoformat()}",
+         f"--author={GIT_AUTHOR_EMAIL}", "--no-merges", "HEAD"],
+        capture_output=True, text=True, timeout=10
     )
+    days = defaultdict(int)
     if result.returncode != 0:
-        return 0
-    return int(result.stdout.strip() or 0)
+        return days
+    for line in result.stdout.split():
+        days[logical_day_of(datetime.fromtimestamp(int(line)))] += 1
+    return days
 
 
 def repo_github_url(repo):
@@ -149,18 +161,29 @@ def repo_github_url(repo):
 
 
 def fetch_git_activity(dates):
-    """Returns {date: [(repo_name, commit_count, github_url)]} for all dates."""
-    repos = find_git_repos()
+    """Returns {date: [(repo_name, commit_count, github_url)]} for all dates.
+
+    One `git log` per repo for the whole window, and none for a repo whose
+    HEAD has not moved since the window began. It used to be one rev-list
+    per repo per day: 159 repos x 8 days every 15 minutes, ~4 s of CPU a run.
+    """
     by_date = defaultdict(list)
-    # Cache github URLs
-    url_cache = {}
-    for repo in repos:
-        for d in dates:
-            count = git_commit_count_for_day(repo, d)
-            if count > 0:
-                if repo not in url_cache:
-                    url_cache[repo] = repo_github_url(repo)
-                by_date[d].append((repo.name, count, url_cache[repo]))
+    if not dates:
+        return by_date
+    start = datetime.combine(min(dates), DAY_BOUNDARY)
+    end = datetime.combine(max(dates) + timedelta(days=1), DAY_BOUNDARY)
+    wanted = set(dates)
+    for repo in find_git_repos():
+        if not head_moved_since(repo, start.timestamp()):
+            continue
+        counts = git_commit_days(repo, start, end)
+        url = None
+        for d, count in counts.items():
+            if d not in wanted or count == 0:
+                continue
+            if url is None:
+                url = repo_github_url(repo)
+            by_date[d].append((repo.name, count, url))
     for d in by_date:
         by_date[d].sort(key=lambda x: x[0])
     return by_date
@@ -650,8 +673,7 @@ def main():
             claude_by_date.get(d, []),
         )
         if not content:
-            print(f"  {d}: no data")
-            continue
+            continue  # nothing happened that day; said every run, it was most of the journal
         existing = path.read_text() if path.exists() else None
         if content == existing:
             continue
