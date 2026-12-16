@@ -154,6 +154,18 @@ func (b *BudgetLedger) SpendPost(pr PR, head, slot string, limit int, at time.Ti
 	return spendPost(b.db, pr, head, slot, limit, at)
 }
 
+// RoundSession is Ledger.RoundSession; a ledger without rounds, which tick
+// or a click has not opened yet, has today's id.
+func (b *BudgetLedger) RoundSession(pr PR) (ids.SessionID, error) {
+	var n int
+	if err := b.db.QueryRow(`select count(*) from sqlite_master where type = 'table' and name = 'rounds'`).Scan(&n); err != nil {
+		return ids.SessionID{}, err
+	} else if n == 0 {
+		return pr.RoundSessionID(), nil
+	}
+	return roundSession(b.db, pr)
+}
+
 // NewestTrigger is Ledger.NewestTrigger; a ledger without rounds, which
 // tick or a click has not opened yet, has no round.
 func (b *BudgetLedger) NewestTrigger(pr PR) (Trigger, error) {
@@ -988,8 +1000,12 @@ func (l *Ledger) SetMeta(key, value string) error {
 // today's id. Readers name a round's session through this, never through
 // RoundSessionID, which a policy version bump changes under a live worker.
 func (l *Ledger) RoundSession(pr PR) (ids.SessionID, error) {
+	return roundSession(l.db, pr)
+}
+
+func roundSession(db *sql.DB, pr PR) (ids.SessionID, error) {
 	var s string
-	err := l.db.QueryRow(`select session from rounds where pr = ? order by read_at is not null, id desc limit 1`, pr.URL()).Scan(&s)
+	err := db.QueryRow(`select session from rounds where pr = ? order by read_at is not null, id desc limit 1`, pr.URL()).Scan(&s)
 	if errors.Is(err, sql.ErrNoRows) || err == nil && s == "" {
 		return pr.RoundSessionID(), nil
 	}

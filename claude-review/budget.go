@@ -3,7 +3,10 @@ package main
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"time"
+
+	"github.com/chelmertz/dotfiles/claude-review/ids"
 )
 
 // ledgerSpend is the post budget in the runner's ledger, keyed by the PR's
@@ -24,6 +27,11 @@ func ledgerSpend(d Deps) spendFunc {
 			return err
 		}
 		defer func() { _ = l.Close() }()
+		round, err := l.RoundSession(pr)
+		if err != nil {
+			return err
+		}
+		slot = budgetSlot(slot, d.Environ, round)
 		ok, err := l.SpendPost(pr, head, slot, limit, time.Now())
 		if err != nil {
 			return fmt.Errorf("the post budget: %w", err)
@@ -37,6 +45,23 @@ func ledgerSpend(d Deps) spendFunc {
 		}
 		return nil
 	}
+}
+
+// budgetSlot is slot as the ledger keys it. A thread's slots (a reply or a
+// resolve) belong to the PR's round session; a post from any other session,
+// the author answering from their own, takes a slot of its own, so it never
+// spends the answer the round gives at that head. The rest of the budget is
+// shared, whoever posts.
+func budgetSlot(slot string, environ []string, round ids.SessionID) string {
+	if slot == postSlotNew || slot == postSlotSummary {
+		return slot
+	}
+	for _, kv := range environ {
+		if v, ok := strings.CutPrefix(kv, "CLAUDE_CODE_SESSION_ID="); ok && !round.IsZero() && v == round.String() {
+			return slot
+		}
+	}
+	return slot + " outside the round"
 }
 
 // openHead is the head of pr while GitHub reports it open. A merged or

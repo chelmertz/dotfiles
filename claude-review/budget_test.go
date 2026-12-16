@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/chelmertz/dotfiles/claude-review/ids"
 )
 
 // ledgerDump is every table's schema and rows but skip's, as text.
@@ -129,5 +131,34 @@ func TestOpenLedgerBudgetCreatesOnlyTheBudget(t *testing.T) {
 	}
 	if got := strings.Join(names, ","); got != "post_refusals,posts" {
 		t.Errorf("tables %s, want post_refusals,posts", got)
+	}
+}
+
+// A thread's reply budget is the round's, and posts from any other session
+// (the author answering from their own) take a slot of their own: an author
+// reply at a head left the round there unable to answer the same thread. New
+// comments and the summary stay one budget, whoever posts.
+func TestBudgetSlot_AuthorRepliesDoNotSpendTheRounds(t *testing.T) {
+	round := ids.SessionFor("round")
+	inRound := []string{"CLAUDE_CODE_SESSION_ID=" + round.String()}
+	elsewhere := []string{"CLAUDE_CODE_SESSION_ID=" + ids.SessionFor("author").String()}
+	for _, c := range []struct {
+		name, slot string
+		environ    []string
+		want       string
+	}{
+		{"the round's reply", "thread 77 after 77", inRound, "thread 77 after 77"},
+		{"the author session's reply", "thread 77 after 77", elsewhere, "thread 77 after 77 outside the round"},
+		{"a reply from no Claude session", "thread 77 after 77", nil, "thread 77 after 77 outside the round"},
+		{"the round's resolve", "resolve T1", inRound, "resolve T1"},
+		{"an author session's resolve", "resolve T1", elsewhere, "resolve T1 outside the round"},
+		{"new comments are one budget", postSlotNew, elsewhere, postSlotNew},
+		{"the summary is one budget", postSlotSummary, elsewhere, postSlotSummary},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if got := budgetSlot(c.slot, c.environ, round); got != c.want {
+				t.Errorf("budgetSlot(%q) = %q, want %q", c.slot, got, c.want)
+			}
+		})
 	}
 }
