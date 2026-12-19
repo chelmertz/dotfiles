@@ -27,16 +27,11 @@
   # warns (2026-12-09), so this is no fix for it; latest stays because the
   # GPU held 1300-1850 MHz in Dota on 7.3.7 against 300-700 on 6.18.
   # 7.3.8 still hangs (2026-12-15, also with the GPU capped at 1500 MHz and
-  # with picom stopped), and so does 6.12 LTS (2026-12-17), with GuC 70.53
-  # and 70.83 alike: the hang follows i915, not the kernel version.
-  # Trial: drive the Meteor Lake GPU (7d45) with xe instead of i915. xe
-  # binds MTL only when force-probed; "!7d45" stops i915 taking it first.
-  # mkAfter puts the i915 entry after nixos-hardware's
-  # "i915.force_probe=7d55", since the last one on the command line wins.
-  # Latest kernel, because xe's MTL support is newest there.
-  boot.kernelPackages = pkgs.linuxPackages_latest;
-  boot.kernelParams = lib.mkAfter [ "i915.force_probe=!7d45" "xe.force_probe=7d45" ];
-  boot.initrd.kernelModules = [ "xe" ];
+  # with picom stopped), so 6.12 LTS is on trial against those hangs.
+  # 6.12.117 with GuC 70.53 still hung (2026-12-17); 6.12.122 with GuC 70.83
+  # ran ~13 h of Dota without one (2026-12-17 to 19). An xe-driver trial
+  # (d7dc044) was reverted unapplied to keep this setup.
+  boot.kernelPackages = pkgs.linuxPackages_6_12;
 
   # ── Identity ────────────────────────────────────────────────────────────
   # home-manager resolves homeConfigurations."ch@tau" from this name. Change it
