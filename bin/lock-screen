@@ -11,4 +11,5 @@ quote=${quote:-"Add quotes to ~/sync/lock_quotes.txt. Or don't. Nothing matters.
 exec i3lock-color --color=000000ff --ignore-empty-password --show-failed-attempts \
     --greeter-text="$quote" \
     --greeter-color=3a3a3aff --greeter-size=28 --greeter-font="DejaVu Sans" \
+    --greeter-pos="ix:iy+r+60" \
     "$@"
