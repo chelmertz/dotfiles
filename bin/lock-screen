@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Black lock screen with one dim demotivational line, so a locked screen is
+# told apart from a sleeping monitor. A new line on every lock. Extra
+# arguments (xss-lock passes --nofork) go to i3lock-color.
+set -euo pipefail
+
+quotes=(
+    "If at first you don't succeed, lower your standards."
+    "The light at the end of the tunnel has been switched off to save energy."
+    "This too shall pass. Probably into next sprint."
+    "Hard work pays off eventually. Laziness pays off now."
+    "Nobody is coming back. Except you, unfortunately."
+    "It could be worse. Give it time."
+    "Your keyboard misses you. Nobody else does."
+    "Somewhere, a meeting is going fine without you."
+    "Every expert was once a beginner. Most stayed that way."
+    "The work will still be here. That's the bad news."
+)
+
+exec i3lock-color --color=000000ff --ignore-empty-password --show-failed-attempts \
+    --greeter-text="${quotes[RANDOM % ${#quotes[@]}]}" \
+    --greeter-color=3a3a3aff --greeter-size=28 --greeter-font="DejaVu Sans" \
+    "$@"

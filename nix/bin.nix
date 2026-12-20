@@ -357,6 +357,14 @@ in
       executable = true;
     };
 
+    ".local/bin/lock-screen" = {
+      source = "${wrapBin {
+        name = "lock-screen";
+        src = ../bin/lock-screen;
+        deps = [ pkgs.bash pkgs.i3lock-color ];
+      }}/bin/lock-screen";
+      executable = true;
+    };
     ".local/bin/rofi_power.sh" = {
       source = ../bin/rofi_power.sh;
       executable = true;
