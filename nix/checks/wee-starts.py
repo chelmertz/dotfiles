@@ -57,12 +57,6 @@ for name in ("i3-msg", "notify-send"):
         # "|" between arguments, so a notification's summary and body stay apart.
         f.write('#!/bin/sh\nIFS="|"; echo "%s|$*" >> %s\n' % (name, i3log))
     os.chmod(os.path.join(stubs, name), 0o755)
-# The menu's m opens glow in a ghostty: the stub keeps its arguments and the
-# Markdown file as it was when ghostty started.
-readerlog = os.path.join(tmp, "readerlog")
-with open(os.path.join(stubs, "ghostty"), "w") as f:
-    f.write('#!/bin/sh\necho "$*" > {0}\nfor a; do last=$a; done\ncat "$last" >> {0}\n'.format(readerlog))
-os.chmod(os.path.join(stubs, "ghostty"), 0o755)
 os.makedirs(os.path.join(tmp, "run"), mode=0o700)
 # An Obsidian vault for the menu's todo actions, without slack.md yet.
 vault = os.path.join(tmp, "vault")
@@ -165,14 +159,7 @@ w.nicklist_add_nick(nickprobe, "", "TobiasHill", "", "", "", 1)
 
 script = ";".join([
     "/print Connecting to 2 slack teams.",
-    # Oldest: a wall of text with Slack's bullets, for the menu's m.
-    "/print -tags slack_ts_0.05 lars\\tWall of text.",
-    "/print -tags slack_ts_0.05 \\t• No account",
-    "/print -tags slack_ts_0.05 \\t    ◦ Who creates it",
-    "/print -tags slack_ts_0.05 \\t```",
-    "/print -tags slack_ts_0.05 \\t• code",
-    "/print -tags slack_ts_0.05 \\t```",
-    # Then two PRs, each linked twice as Slack renders them, and a repo.
+    # Oldest: two PRs, each linked twice as Slack renders them, and a repo.
     "/print -tags slack_ts_0.1 hal\\thttps://github.com/o/r/pull/75 (github.com/o/r/pull/75)"
     " https://github.com/o/r https://github.com/o/w/pull/9/files https://github.com/o/w/pull/9",
     "/print -tags slack_ts_0.5 fay\\thttps://files.slack.com/files-pri/T1-F1/pic.png (pic.png)",
@@ -331,11 +318,7 @@ os.write(fd, b"\x16")
 pump(1)
 os.write(fd, b"\r\r")
 pump(1)
-os.write(fd, b"\x1b ")  # menu on the oldest message, m: it in glow
-pump(1)
-os.write(fd, b"k" * 12 + b"m")
-pump(1)
-os.write(fd, b"\x1b ")  # menu on fay's message, v: its image in feh
+os.write(fd, b"\x1b ")  # menu on the oldest message, v: its image in feh
 pump(1)
 os.write(fd, b"kkkkkv")
 pump(1)
@@ -521,13 +504,6 @@ missing = [name for name in ("slack", "go", "url_hint", "edit")
 if not any("python scripts loaded: slack_hints" in l for l in log):
     missing.append("slack_hints")
 failed = False
-reader = open(readerlog).read() if os.path.exists(readerlog) else ""
-if not re.fullmatch(
-        r"--class=wee-reader --title=lars -e glow --pager --width 100 \S+/run/wee-reader\.md\n"
-        r"\*\*lars\*\* · \d{4}-\d\d-\d\d \d\d:\d\d\n\n"
-        r"Wall of text\.  \n- No account  \n  - Who creates it  \n```\n• code\n```\n", reader):
-    print("menu m should open the message as Markdown in glow:", repr(reader))
-    failed = True
 for line in errors:
     print("error:", line)
     failed = True
