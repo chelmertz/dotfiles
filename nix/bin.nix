@@ -361,7 +361,7 @@ in
       source = "${wrapBin {
         name = "lock-screen";
         src = ../bin/lock-screen;
-        deps = [ pkgs.bash pkgs.coreutils pkgs.gnugrep pkgs.i3lock-color pkgs.xorg.xset ];
+        deps = [ pkgs.bash pkgs.coreutils pkgs.gnugrep pkgs.i3lock-color pkgs.xorg.xset pkgs.autorandr ];
       }}/bin/lock-screen";
       executable = true;
     };

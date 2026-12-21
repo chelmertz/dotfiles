@@ -10,12 +10,20 @@
 # always runs i3lock-color in the foreground (--nofork) instead of letting it
 # fork: callers wanting the lock asynchronously go through
 # `loginctl lock-session`, which xss-lock answers by running this script.
+#
+# autorandr.service skips while i3lock runs (nix/hosts/tau/configuration.nix),
+# because rearranging screens under the lock drew the desktop over it. Waking
+# a blanked monitor is a hotplug, so the layout is applied here, after unlock.
 set -euo pipefail
 
 quote=$(grep -v '^[[:space:]]*$' ~/sync/lock_quotes.txt 2>/dev/null | shuf -n1 || true)
 quote=${quote:-"Add quotes to ~/sync/lock_quotes.txt. Or don't. Nothing matters."}
 
-trap 'xset -dpms' EXIT
+unlocked() {
+    xset -dpms
+    autorandr --change --default horizontal --match-edid >/dev/null 2>&1 || true
+}
+trap unlocked EXIT
 xset dpms 600 600 600 +dpms
 
 i3lock-color --nofork --color=000000ff --ignore-empty-password --show-failed-attempts \

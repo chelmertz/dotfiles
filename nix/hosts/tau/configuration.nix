@@ -196,6 +196,14 @@
       '';
     };
   };
+  # Never rearrange screens under the lock screen. With the monitors blanked
+  # while locked (bin/lock-screen), waking the external one is a hotplug, and
+  # on 2026-12-21 the resulting switch's DPI hook restarted i3 behind i3lock:
+  # every window and the bar came back drawn on top of it, input still
+  # grabbed, contents readable. The same applies after resume, which this unit
+  # also runs on. lock-screen runs the skipped switch itself after unlock.
+  systemd.services.autorandr.serviceConfig.ExecCondition =
+    "${pkgs.bash}/bin/bash -c '! ${pkgs.procps}/bin/pgrep -x \"i3lock(-color)?\"'";
   # nixos-hardware's 12th-gen module hardcodes "TPPS/2 Synaptics TrackPoint",
   # but this machine (21KC005XMX) reports "TPPS/2 Elan TrackPoint" in
   # /proc/bus/input/devices. The module builds a udev rule matching
