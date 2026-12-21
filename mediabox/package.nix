@@ -10,7 +10,7 @@ buildGoModule {
 
   src = ./.;
 
-  vendorHash = "sha256-Sf+1yFxWtyX3cZzS+hjPDO/RxFAZzh7Rt51E9qfX86I=";
+  vendorHash = "sha256-QryAgKTf8fGW0/H5UrS6YcGJnYrJbDbScdYtlmpmSxc=";
 
   subPackages = [ "." ];
 
