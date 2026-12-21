@@ -32,6 +32,11 @@
   # ran ~13 h of Dota without one (2026-12-17 to 19). An xe-driver trial
   # (d7dc044) was reverted unapplied to keep this setup.
   boot.kernelPackages = pkgs.linuxPackages_6_12;
+  # 6.12.123 left the laptop panel black after login, with no external
+  # monitor (2026-12-21); 6.12.122 on the same panel was fine. Panel Self
+  # Refresh is the suspect ("Selective fetch area calculation failed in pipe
+  # A"), so it is off on trial.
+  boot.kernelParams = [ "i915.enable_psr=0" ];
 
   # ── Identity ────────────────────────────────────────────────────────────
   # home-manager resolves homeConfigurations."ch@tau" from this name. Change it
