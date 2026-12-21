@@ -142,6 +142,8 @@ for_window [class="ripdrag"] floating enable, sticky enable
 # wee's Ctrl+V image preview: floats, and focus stays in wee for the caption.
 for_window [class="wee-preview"] floating enable
 no_focus [class="wee-preview"]
+# wee's message menu m: one message as Markdown in glow; q closes it.
+for_window [class="wee-reader"] floating enable, resize set 1000 900, move position center
 
 for_window [class=".*"] title_format " %title"
 for_window [class=".*"] border pixel 4

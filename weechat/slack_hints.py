@@ -41,6 +41,10 @@
 # claude-review://owner/repo/number, the link the GitHub button opens too, and
 # reacts 👀 to the message. claude-review decides whether a review starts.
 # Installed from the dotfiles repo.
+#
+# The menu's m opens the message as Markdown in glow, in a floating ghostty
+# (class wee-reader, .i3/config floats it); q closes it. Slack's • and ◦
+# bullets become list items and its line breaks stay line breaks.
 import math
 import os
 import re
@@ -76,7 +80,7 @@ MENU = [
     ("E", "edit yours", "edit"),
     ("D", "delete yours", "delete"),
     ("y", "copy", "copy"),
-    ("Y", "copy all (whole thread)", "copy_all"),
+    ("Y", "copy thread", "copy_all"),
     ("l", "copy permalink", "permalink"),
     ("L", "copy wee link", "weelink"),
     ("R", "claude review PRs", "review"),
@@ -84,6 +88,7 @@ MENU = [
     ("!", "todo now", "todo_now"),
     ("o", "open link", "open"),
     ("v", "view images", "view"),
+    ("m", "read", "markdown"),
     ("k", "older", "older"),
     ("j", "newer", "newer"),
     ("q", "close", "close"),
@@ -384,6 +389,8 @@ def run_action(action, msgs):
         subprocess.Popen(["notify-send", "-a", "wee", title,
                           "{}: {}".format(author, one_line(text, TODO_NOTIFY))],
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    elif action == "markdown":
+        read_markdown(msg)
     elif action == "view":
         view_images(buffer, [u for u in links(msg) if IMAGE.match(u)])
     elif action == "review":
@@ -452,6 +459,38 @@ def message_text(msg):
     lines = [e[2] for e in msg[1]]
     lines[-1] = THREAD_SUMMARY.sub("", lines[-1])
     return author.strip(), "\n".join(lines).strip()
+
+
+BULLET = re.compile(r"^(\s*)([•◦▪])\s*")
+
+
+def as_markdown(text):
+    """Slack text as Markdown: its bullets as list items, one level per bullet
+    kind, and every line break kept (Markdown would join the lines into one
+    paragraph), except inside a ``` block."""
+    out, fenced = [], False
+    for line in text.split("\n"):
+        if line.lstrip().startswith("```"):
+            fenced = not fenced
+        elif not fenced:
+            line = BULLET.sub(lambda m: "  " * "•◦▪".index(m.group(2)) + "- ", line)
+            if line.strip():
+                line = line.rstrip() + "  "
+        out.append(line)
+    return "\n".join(out) + "\n"
+
+
+def read_markdown(msg):
+    author, text = message_text(msg)
+    date = time.strftime("%Y-%m-%d %H:%M", time.localtime(msg[1][0][0]))
+    path = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "wee-reader.md")
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("**{}** · {}\n\n{}".format(author, date, as_markdown(text)))
+    subprocess.Popen(
+        ["ghostty", "--class=wee-reader", "--title=" + author, "-e",
+         "glow", "--pager", "--width", "100", path],
+        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL, start_new_session=True)
 
 
 def add_todo(msg, link, now):

@@ -349,6 +349,8 @@ in
     ff2mpv-go
     feh
     figlet
+    # glow renders a Slack message as Markdown for wee's message menu (m).
+    glow
     # MIME sniffing for bin/pbcopy, which copies images as images.
     file
     vivid
