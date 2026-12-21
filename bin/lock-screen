@@ -1,15 +1,24 @@
 #!/usr/bin/env bash
 # Black lock screen with one dim demotivational line, so a locked screen is
 # told apart from a sleeping monitor. A random line of ~/sync/lock_quotes.txt
-# (one quote per line) on every lock. Extra arguments (xss-lock passes
-# --nofork) go to i3lock-color.
+# (one quote per line) on every lock.
+#
+# i3 runs `xset s off -dpms`, so the monitors never switch off on their own.
+# While locked they do, after 10 minutes, so a night-long lock does not hold
+# the same pixels lit for hours; any input wakes them. Only the screens blank:
+# the machine keeps running. Unlocking restores -dpms, which is why this
+# always runs i3lock-color in the foreground (--nofork) instead of letting it
+# fork: callers wanting the lock asynchronously go through
+# `loginctl lock-session`, which xss-lock answers by running this script.
 set -euo pipefail
 
 quote=$(grep -v '^[[:space:]]*$' ~/sync/lock_quotes.txt 2>/dev/null | shuf -n1 || true)
 quote=${quote:-"Add quotes to ~/sync/lock_quotes.txt. Or don't. Nothing matters."}
 
-exec i3lock-color --color=000000ff --ignore-empty-password --show-failed-attempts \
+trap 'xset -dpms' EXIT
+xset dpms 600 600 600 +dpms
+
+i3lock-color --nofork --color=000000ff --ignore-empty-password --show-failed-attempts \
     --greeter-text="$quote" \
     --greeter-color=3a3a3aff --greeter-size=28 --greeter-font="DejaVu Sans" \
-    --greeter-pos="ix:iy+r+60" \
-    "$@"
+    --greeter-pos="ix:iy+r+60"

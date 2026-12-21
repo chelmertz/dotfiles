@@ -3,19 +3,17 @@ set -euo pipefail
 
 cmd=$(echo -e "lock screen\nshutdown\nsuspend (low power)\nreboot\nlog out" | rofi -p 'Session action' -dmenu)
 
-lock() {
-    ~/.local/bin/lock-screen
-}
+# xss-lock (started by i3) runs ~/.local/bin/lock-screen on a logind lock
+# request and before suspend, so neither action calls the locker directly.
 
 case $cmd in
     lock*)
-        lock
+        loginctl lock-session
         ;;
     shutdown)
         poweroff
         ;;
     suspend*)
-        lock
         systemctl suspend
         ;;
     reboot)
