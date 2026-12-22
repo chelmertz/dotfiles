@@ -81,6 +81,26 @@ func IndexSessionsCached(claudeDir, cachePath string, skip func(prURL string, id
 	return hits, nil
 }
 
+// indexLines indexes each complete line of r into found and returns the bytes
+// those lines span, up to the first read error other than the end of r.
+func indexLines(r io.Reader, skip func(prURL string, id ids.SessionID) bool, found map[string]SessionHit) (int64, error) {
+	br := bufio.NewReaderSize(r, 1<<20)
+	var n int64
+	for {
+		line, err := br.ReadBytes('\n')
+		if errors.Is(err, io.EOF) {
+			return n, nil
+		}
+		if err != nil {
+			return n, err
+		}
+		n += int64(len(line))
+		if worthDecoding(line) {
+			indexLine(line, skip, found)
+		}
+	}
+}
+
 // advance reads path from where ct stopped, or from the start when the file
 // is not the one ct describes, and returns the updated entry. Only complete
 // lines move the offset: the last one may be mid-write.
@@ -113,19 +133,10 @@ func advance(path string, ct cachedTranscript, skip func(prURL string, id ids.Se
 			found[pr] = SessionHit{ID: id, At: h.At}
 		}
 	}
-	r := bufio.NewReaderSize(f, 1<<20)
-	for {
-		line, err := r.ReadBytes('\n')
-		if err != nil {
-			if errors.Is(err, io.EOF) {
-				break
-			}
-			return ct, err
-		}
-		ct.Offset += int64(len(line))
-		if worthDecoding(line) {
-			indexLine(line, skip, found)
-		}
+	n, err := indexLines(f, skip, found)
+	ct.Offset += n
+	if err != nil {
+		return ct, err
 	}
 	for pr, h := range found {
 		ct.Hits[pr] = cachedHit{ID: h.ID.String(), At: h.At}

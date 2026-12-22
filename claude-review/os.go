@@ -337,26 +337,36 @@ func ghIsRead(args []string) bool {
 	if len(args) == 0 || args[0] != "api" {
 		return false
 	}
+	rest := args[1:]
 	graphql := false
-	for i, a := range args[1:] {
+	for i, a := range rest {
 		switch {
 		case a == "graphql":
 			graphql = true
-		case a == "-X" || a == "--method" || a == "--input" || strings.HasPrefix(a, "--method=") || strings.HasPrefix(a, "-X"):
+		case ghWriteFlag(a):
 			return false
 		case a == "-f" || a == "-F" || a == "--field" || a == "--raw-field":
-			if !graphql {
+			if !graphql || !ghReadsField(rest[min(i+1, len(rest)-1)]) {
 				return false
-			}
-			if v := args[1:][min(i+1, len(args)-2)]; strings.HasPrefix(v, "query=") {
-				q := strings.TrimSpace(strings.TrimPrefix(v, "query="))
-				if !strings.HasPrefix(q, "query") && !strings.HasPrefix(q, "{") {
-					return false
-				}
 			}
 		}
 	}
 	return true
+}
+
+// ghWriteFlag reports a flag that sets a method or a request body.
+func ghWriteFlag(a string) bool {
+	return a == "-X" || a == "--method" || a == "--input" || strings.HasPrefix(a, "--method=") || strings.HasPrefix(a, "-X")
+}
+
+// ghReadsField reports a GraphQL field value that changes nothing: any field
+// but the query, or a query that is not a mutation.
+func ghReadsField(v string) bool {
+	if !strings.HasPrefix(v, "query=") {
+		return true
+	}
+	q := strings.TrimSpace(strings.TrimPrefix(v, "query="))
+	return strings.HasPrefix(q, "query") || strings.HasPrefix(q, "{")
 }
 
 // allTimedOut: at least one call, and none answered.

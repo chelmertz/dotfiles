@@ -21,6 +21,11 @@ func TestGhIsRead(t *testing.T) {
 		{[]string{"api", "graphql", "-f"}, true},                                // a flag with no value reads past nothing
 		{[]string{"api", "-X", "POST", "repos/o/r/issues/1/comments", "-f", "body=x"}, false},
 		{[]string{"api", "--method=PUT", "repos/o/r/x"}, false},
+		{[]string{"api", "--method", "PATCH", "repos/o/r/x"}, false},
+		{[]string{"api", "-XDELETE", "repos/o/r/x"}, false},
+		{[]string{"api", "repos/o/r/x", "-F", "n=1"}, false},
+		{[]string{"api", "repos/o/r/x", "--field", "n=1"}, false},
+		{[]string{"api", "repos/o/r/x", "--raw-field", "s=x"}, false},
 		{[]string{"api", "repos/o/r/pulls/1/requested_reviewers", "-f", "reviewers[]=me"}, false}, // fields make gh POST
 		{[]string{"api", "repos/o/r/x", "--input", "body.json"}, false},
 		{[]string{"pr", "review", "1"}, false},
