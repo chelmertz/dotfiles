@@ -242,3 +242,19 @@ func TestTheNixUnitsWireHealth(t *testing.T) {
 		}
 	}
 }
+
+// A report is dated by the tick's clock, and one elly takes leaves the
+// journal alone.
+func TestReportHealthUsesTheTicksClockAndSaysNothingOnSuccess(t *testing.T) {
+	d, got, url := fakeEllyHealth(t)
+	var stderr strings.Builder
+	d.Stderr = &stderr
+	reportHealth(*d, Config{EllyURL: url}, tickHealth{Status: "ok"})
+	want := `"nextTickAt":"` + nextTick(t0).UTC().Format(time.RFC3339) + `"`
+	if len(*got) != 1 || !strings.Contains((*got)[0], want) {
+		t.Errorf("sent %q, want %s", *got, want)
+	}
+	if stderr.Len() != 0 {
+		t.Errorf("a taken report was said: %q", stderr.String())
+	}
+}

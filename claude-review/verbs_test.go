@@ -230,4 +230,7 @@ func TestApproveVerbDropsTheRowAtOnce(t *testing.T) {
 	if !slices.Contains(fs.events, "DELETE") {
 		t.Errorf("elly heard %q, want the row deleted: %s", fs.events, h.stderr)
 	}
+	if strings.Contains(h.stderr.String(), "row stays") {
+		t.Errorf("a settled approval said it was not: %s", h.stderr)
+	}
 }

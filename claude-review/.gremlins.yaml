@@ -8,7 +8,7 @@
 # the mutated code behaves the same on every input. Measured 2026-11-25:
 #   boundaries on time.Since, which never lands exactly on the limit:
 #     post.go 503 (both)
-#   slicing a 9-character sha to 9 leaves it as it is: state.go 797
+#   slicing a 9-character sha to 9 leaves it as it is: state.go 806
 #   a bound the next check makes unreachable: pr.go 71:37 (an empty scheme
 #     fails schemeName), graphqlvars.go 18 (two args pass no variable)
 #   a chain's depth 0 is the state itself, never a question while it is
@@ -17,11 +17,14 @@
 #     the same lock right after the commit, and nothing reads a token before
 #     a row shows it: flow.go 92 (both)
 #   a curve's control offset is 80 or -80, never 0: states.go 195
+#   a tie on both time and id is one review listed twice, which GitHub
+#     never does: github.go 159:123
 # The run on 2026-11-25 measured 99.66% efficacy (1753 killed, 6 lived) and
 # 91.33% mutant coverage; post.go 503 and states.go 195 were killed in it,
-# the post.go pair only as timing allows. Threshold 99.4 leaves room for
-# those three and one more; a further survivor fails the run: kill it or
-# add it here.
+# the post.go pair only as timing allows. On 2026-12-21, 23 lived; the 13
+# beyond this list got tests. With about 1864 killed or lived, threshold
+# 99.4 leaves room for all ten listed and one more; a further survivor
+# fails the run: kill it or add it here.
 #
 # Mutant coverage is below 100 because go's cover tool gives two kinds of
 # code no block, so gremlins never runs their mutants, however well tested:
@@ -30,8 +33,11 @@
 # const string) or a package-level initializer, and the condition after a
 # func literal that spans lines in an if header (`}); err != nil {`). Of the 143 not covered on 2026-11-25, 74 were in case
 # clauses and 53 in constants; the other 16 got tests or, in post.go's
-# send, were dead code and went.
+# send, were dead code and went. Of the 195 on 2026-12-21, 20 more were
+# case clauses and constants, 6 got tests, and cloneRepo's (repo.go 234)
+# runs only against a real gh. That leaves about 90.8%: threshold 90.7
+# until the next full run measures it.
 unleash:
   threshold:
     efficacy: 99.4
-    mutant-coverage: 91.2
+    mutant-coverage: 90.7

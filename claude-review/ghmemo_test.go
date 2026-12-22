@@ -17,6 +17,8 @@ func TestGhIsRead(t *testing.T) {
 		{[]string{"api", "graphql", "-f", "query=query($owner: String!) { x }", "-F", "owner=o"}, true},
 		{[]string{"api", "graphql", "-f", "query={ viewer { login } }"}, true},
 		{[]string{"api", "graphql", "-f", "query=mutation($id: ID!) { resolve }", "-f", "id=1"}, false},
+		{[]string{"api", "graphql", "-f", "query=mutation { resolve }"}, false}, // the query is the flag's value, not what precedes it
+		{[]string{"api", "graphql", "-f"}, true},                                // a flag with no value reads past nothing
 		{[]string{"api", "-X", "POST", "repos/o/r/issues/1/comments", "-f", "body=x"}, false},
 		{[]string{"api", "--method=PUT", "repos/o/r/x"}, false},
 		{[]string{"api", "repos/o/r/pulls/1/requested_reviewers", "-f", "reviewers[]=me"}, false}, // fields make gh POST

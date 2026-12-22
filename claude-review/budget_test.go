@@ -113,6 +113,9 @@ func TestOpenLedgerBudgetCreatesOnlyTheBudget(t *testing.T) {
 	if tr, err := b.NewestTrigger(widgetsPR); err != nil || tr != nil {
 		t.Errorf("a ledger without rounds: trigger %v, err %v", tr, err)
 	}
+	if id, err := b.RoundSession(widgetsPR); err != nil || id != widgetsPR.RoundSessionID() {
+		t.Errorf("a ledger without rounds: session %v, err %v; want today's", id, err)
+	}
 	if ok, err := b.SpendPost(widgetsPR, "h0", postSlotNew, 1, t0); err != nil || !ok {
 		t.Errorf("spend: %v %v", ok, err)
 	}

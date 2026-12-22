@@ -232,3 +232,16 @@ func TestNewTickHostClonesAllowedRepos(t *testing.T) {
 		})
 	}
 }
+
+// --session-check beside another mode is a usage error, which exits 0
+// without probing the session: the unit's ExecCondition reads a non-zero
+// exit as a skip, and a usage error must not skip the tick.
+func TestTickSessionCheckBesideAnotherModeExitsZero(t *testing.T) {
+	for _, other := range []string{"--dry-run", "--reset", "--self-check"} {
+		h := newHost(t, `{}`, true, true)
+		h.d.Probe = probeDeps("closing", "", nil).Probe
+		if code := runTick([]string{other, "--session-check"}, h.d); code != 0 {
+			t.Errorf("%s --session-check: exit %d: %s", other, code, h.stderr)
+		}
+	}
+}
