@@ -1,0 +1,5 @@
+# Read by `make mutate-diff`, which tests only the lines a push changed. No
+# thresholds: on a push with no runnable mutant gremlins measures 0% and would
+# fail any of them. The Makefile fails the run on a surviving mutant instead.
+# The full run's thresholds are in .gremlins.yaml.
+unleash: {}

@@ -1,14 +1,16 @@
 name: claude-review slow tests
 
-# Daily rather than on every push: mutation testing reruns the suite once per
-# mutant, and the long property run draws 100 times the usual cases. Both run
-# locally with `make mutate` and `make props-long` in claude-review/.
+# Weekly rather than on every push: mutation testing reruns the suite once per
+# mutant, and the long property run draws 100 times the usual cases. Every
+# push already runs mutation on its changed lines (claude-review-lint.yml);
+# this full run catches what that misses, such as a weakened test letting a
+# mutant in unchanged code live.
 #
 # Two jobs, so each gets its own time limit and one cannot eat the other's:
 # on 2026-11-24 mutation with one worker ran past the then-shared 2 h limit.
 on:
   schedule:
-    - cron: "37 3 * * *"
+    - cron: "37 3 * * 1"
   workflow_dispatch:
 
 permissions: {}
