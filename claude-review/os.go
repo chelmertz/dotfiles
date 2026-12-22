@@ -171,7 +171,7 @@ func cacheDir(base string) (string, error) {
 		return "", fmt.Errorf("no usable cache directory: %q", base)
 	}
 	dir := filepath.Join(base, "claude-review")
-	return dir, os.MkdirAll(dir, 0o700)
+	return dir, os.MkdirAll(dir, 0o700) //nolint:gosec // the user's own cache directory; G703 flags it only on some runs
 }
 
 // errLocked is Lock's answer when another click holds the PR's lock.

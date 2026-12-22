@@ -15,11 +15,16 @@ mutate:
 # external tool, paths must be relative to this module, and a hunk with
 # context loses its later added lines. It fails any threshold on a run with
 # nothing to test, so .gremlins-diff.yaml sets none and any LIVED fails.
+# An empty diff means "everything changed" to it, so a range without Go code
+# stops before it starts.
 BASE ?= HEAD~1
 
 mutate-diff: SHELL := bash
 mutate-diff:
-	set -o pipefail; log=$$(mktemp); \
+	set -eo pipefail; \
+	changed=$$(git diff --name-only --merge-base $(BASE) -- '*.go' ':!*_test.go'); \
+	if [ -z "$$changed" ]; then echo "No Go code changed since $(BASE)"; exit 0; fi; \
+	log=$$(mktemp); \
 	GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_COUNT=2 \
 	GIT_CONFIG_KEY_0=diff.relative GIT_CONFIG_VALUE_0=true \
 	GIT_CONFIG_KEY_1=diff.context GIT_CONFIG_VALUE_1=0 \
