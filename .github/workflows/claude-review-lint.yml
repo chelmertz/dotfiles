@@ -63,12 +63,13 @@ jobs:
       with:
         go-version-file: claude-review/go.mod
 
-    # The push's previous head, or a manual run's input; HEAD~1 when the old
-    # head is gone from history (a force push) or does not exist (a new branch).
+    # A manual run's input, which must exist, or the push's previous head;
+    # HEAD~1 when the old head is gone from history (a force push) or does not exist (a new branch).
     - name: Mutation on the pushed lines
       env:
-        BEFORE: ${{ github.event.before || inputs.base }}
+        INPUT: ${{ inputs.base }}
+        BEFORE: ${{ github.event.before }}
       run: |
-        base=HEAD~1
+        base=${INPUT:-HEAD~1}
         if [ -n "$BEFORE" ] && git rev-parse -q --verify "$BEFORE^{commit}" >/dev/null; then base=$BEFORE; fi
         make mutate-diff WORKERS=4 BASE="$base"
