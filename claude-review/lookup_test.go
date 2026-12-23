@@ -34,7 +34,7 @@ func TestLookupRefusesBeforeAskingGitHub(t *testing.T) {
 		{},
 		{"actions/checkout", "v7"},
 		{"actions/checkout", "v7", "action.yml", "extra"},
-		{"eversport/ai-platform", "v1", "README.md"},
+		{"acme/widgets", "v1", "README.md"},
 		{"actions-evil/checkout", "v7", "action.yml"},
 		{"evil/actions/checkout", "v7", "action.yml"},
 		{"actions/checkout/../../evil/x", "v7", "action.yml"},
