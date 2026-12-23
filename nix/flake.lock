@@ -106,11 +106,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796520496,
-        "narHash": "sha256-in8359nR6UQZ0PgC+IHe0X4OmmBzD38yNJe4lMUvZ6E=",
+        "lastModified": 1798056584,
+        "narHash": "sha256-C3XWip8SSsXlMief4H58Qg3gY333NSIzYapA7KdsBys=",
         "owner": "chelmertz",
         "repo": "elly",
-        "rev": "44a0365468c928b7e8ee036db3632e77592f239a",
+        "rev": "1d131838daba09034e230eb17b3237861f5be938",
         "type": "github"
       },
       "original": {
