@@ -71,6 +71,7 @@ const usageText = `usage: claude-review [--dry-run] <pr>
        claude-review post <pr> comment|inline|reply|review ...
        claude-review threads <pr>
        claude-review show <pr> <path> | grep <pr> <text> | diff <pr>
+       claude-review lookup actions|github/<repo> <tag> <path>
        claude-review approve <pr> --at SHA
        claude-review slack [--dry-run] <pr>...
        claude-review tick [--dry-run | --reset]
@@ -85,6 +86,7 @@ clone. Config: ` + "`claude-review/config.json`" + ` under the user config direc
 ` + "`claude-review post`" + ` is what the session uses to post; see its --help.
 ` + "`claude-review threads`" + ` prints what is already on the PR; ` + "`show`, `grep` and `diff`" + `
 read the PR's code at its head without giving the session git.
+` + "`claude-review lookup`" + ` prints one file of a GitHub-owned public repository at a tag.
 ` + "`claude-review approve <pr> --at SHA`" + ` approves SHA if the PR is open and SHA its head;
 it is yours to run, and the session is denied it.
 ` + "`claude-review slack`" + ` prints a line per PR to paste to its reviewer, and
@@ -102,6 +104,7 @@ yours to run, and refuses to run inside a Claude Code session.
 // subcommands are the gh-backed commands beside the default launch.
 var subcommands = map[string]func([]string, Gh, io.Writer, io.Writer) int{
 	"threads": runThreads,
+	"lookup":  runLookup,
 }
 
 // ownCommands are the user's and the timer's commands, run before anything

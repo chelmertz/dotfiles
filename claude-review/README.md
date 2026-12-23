@@ -16,6 +16,7 @@ claude-review threads <pr>       # what is already on the PR, with ids to reply 
 claude-review show <pr> <path>   # a file at the PR head
 claude-review grep <pr> <text>   # fixed-string search at the PR head
 claude-review diff <pr>          # commits and diff since the last round
+claude-review lookup actions/<repo> <tag> <path>   # a GitHub-owned action's file at a release tag
 claude-review approve <pr> --at SHA   # yours: approve SHA if the PR is open and SHA its head
 claude-review slack [--dry-run] <pr>...   # lines to paste when pinging a reviewer
 claude-review tick [--dry-run | --reset | --self-check | --session-check]   # the unattended runner
@@ -432,8 +433,8 @@ clone can end up on the PR either way. Leave it off unless you want that trade; 
 The clone is context, not the subject. The session starts in it so the repo's
 own `.claude/` skills, agents and settings load (they load from the cwd, which
 is why the parent folder of all repos is not the cwd). It reads only the
-clone: sibling repositories are not added, so a malicious PR cannot reach
-them. Cross-repo context may come back once there is usage to judge it by.
+clone, and public files of GitHub's own actions (`lookup`): sibling
+repositories are not added, so a malicious PR cannot reach them. Cross-repo context may come back once there is usage to judge it by.
 It reads CLAUDE.md, skills
 and history from the clone, and gets the PR itself from GitHub with
 `gh pr view N -R owner/repo`, `gh pr diff N -R owner/repo` and
@@ -1169,7 +1170,7 @@ then stays in the old session**, which no round resumes again (`claude
 the session it started in, which the ledger records on the round, so it is
 not read as ended. Every session from before version 2 has saved, or would be given, older
 flags, and is left as it is; version 3 added the persona reads, and version 4 put `-R owner/repo` on
-the `gh pr` rules. The window path outside
+the `gh pr` rules, and version 6 added `lookup`. The window path outside
 `review_repos` keeps the PR's own session id.
 
 The posting-policy section above states what a round can reach under the
@@ -1195,6 +1196,18 @@ round `tick` read on the PR, else the head the user accepted. A base the
 session chose could be a stash or an unpushed branch in the user's clone,
 and the diff would carry that work into a post. After a rebase the base is
 no longer in the PR's history, and `diff` says to use `gh pr diff`.
+
+#### Reading a GitHub action's file
+
+`claude-review lookup actions/<repo> <tag> <path>` prints one file, so that a
+point about an action's inputs or defaults needs no person: on 2026-12-23 a
+finished round waited hours to be told one default. It reads `actions/*` and
+`github/*` only, which are public, so a planted instruction can have it quote
+nothing the PR's readers could not open themselves. The ref is always
+`refs/tags/<tag>`: a commit pushed to anyone's fork answers under the parent's
+name, so a file at a bare sha may be an outsider's. Only rounds are allowed it.
+Private repositories, the PR's siblings included, are left out on purpose:
+`review_repos` says where a round may post, not whose files it may quote.
 
 #### URL verbs
 
