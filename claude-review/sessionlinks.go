@@ -22,6 +22,14 @@ const sessionSource = "claude-session"
 // Claude Code deleted drops off the row on its own.
 const sessionLinkTTL = time.Hour
 
+// busySessionTTL is short, since a turn ends within minutes: three ticks,
+// after which a stopped tick no longer claims the session works.
+const busySessionTTL = 15 * time.Minute
+
+// noteBusy is what elly shows beside sessionSource while the session has a
+// turn running. The user then need not start on the PR themself.
+const noteBusy = "busy"
+
 // SessionHit is the session that last acted on a PR, and when.
 type SessionHit struct {
 	ID ids.SessionID
@@ -202,13 +210,20 @@ func (h tickHost) linkSessions(prs []EllyPR) {
 	if err != nil {
 		fmt.Fprintf(h.out, "claude-review tick: session links: %v\n", err)
 	}
-	expires := h.now().Add(sessionLinkTTL)
+	busy := map[ids.SessionID]bool{}
+	if h.busySessions != nil {
+		busy = h.busySessions()
+	}
 	for _, p := range prs {
 		hit, ok := hits[p.Url]
 		if !ok {
 			continue
 		}
 		a := Annotation{State: "info", Links: []Link{{Label: "Session", URL: "claude-resume://" + hit.ID.String()}}}
+		expires := h.now().Add(sessionLinkTTL)
+		if busy[hit.ID] {
+			a.Note, expires = noteBusy, h.now().Add(busySessionTTL)
+		}
 		if err := h.quiet("link "+p.Url+" to session "+hit.ID.String(), func() error { return h.elly.PutSource(sessionSource, p.Url, a, expires) }); err != nil {
 			fmt.Fprintf(h.out, "claude-review tick: %s: %v\n", p.Url, err)
 		}

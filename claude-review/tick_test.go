@@ -560,6 +560,32 @@ func TestTickABlockedRoundNeedsTheUser(t *testing.T) {
 	}
 }
 
+// The round's own question reaches the row, not the job's summary of it,
+// which on 2026-12-23 had lost what each answer would lead to.
+func TestTickABlockedRoundShowsItsOwnQuestion(t *testing.T) {
+	const own = "Is the default `warn`? If yes, one more point goes on the PR; if no, approve."
+	for msg, want := range map[string]string{
+		"Reviewed.\n\n" + own + "\n\n" + questionLine: own,
+		"Waiting for a permission.":                   "the job's words",
+	} {
+		w := newTickWorld(t)
+		pr := w.accept(t, 1)
+		if _, err := w.h.ledger.StartRound(pr, "h1", NewHead{}, t0); err != nil {
+			t.Fatal(err)
+		}
+		w.gh.facts = RoundFacts{State: "open", Head: "h1"}
+		w.blocked[pr.RoundSessionID()] = "the job's words"
+		w.msgs[pr.RoundSessionID()] = msg
+		if err := w.h.tick(); err != nil {
+			t.Fatal(err)
+		}
+		all, _ := w.h.ledger.Annotations()
+		if got := all[pr.URL()].Note; got != "Claude has a question for you: "+want {
+			t.Errorf("note %q, want %q", got, want)
+		}
+	}
+}
+
 // A push after the round started overtakes its question: the waiting worker
 // is stopped and the round read, so the new head gets a round of its own,
 // which asks again if the question still holds. Left alone, the blocked

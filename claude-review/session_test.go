@@ -441,3 +441,26 @@ func TestScanSessionsSkipsABrokenFileNamedZero(t *testing.T) {
 		t.Errorf("failed %+v", scan.failed)
 	}
 }
+
+// Only a live session with a turn running is busy.
+func TestScanSessionsBusy(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "sessions"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	alive, start := processAlive, procStart
+	t.Cleanup(func() { processAlive, procStart = alive, start })
+	processAlive = func(pid int) bool { return pid != 3 }
+	procStart = func(int) string { return "" }
+	id := func(n int) string { return fmt.Sprintf("%d1111111-1111-1111-1111-111111111111", n) }
+	for n, status := range map[int]string{1: "busy", 2: "idle", 3: "busy"} {
+		body := fmt.Sprintf(`{"pid":%d,"sessionId":%q,"status":%q}`, n, id(n), status)
+		if err := os.WriteFile(filepath.Join(dir, "sessions", fmt.Sprintf("%d.json", n)), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := scanSessions(dir).busy()
+	if len(got) != 1 || !got[mustSession(id(1))] {
+		t.Errorf("busy %v, want only the live session with a turn running", got)
+	}
+}

@@ -149,7 +149,8 @@ func newTickHost(d Deps, cfg Config, l *Ledger, user string) tickHost {
 		sessionIndex: func() (map[string]SessionHit, error) {
 			return IndexSessionsCached(d.ClaudeDir, filepath.Join(filepath.Dir(LedgerPath(d.StateDir)), "session-index.json"), isRoundSession)
 		},
-		trust: d.Trust,
+		busySessions: func() map[ids.SessionID]bool { return scanSessions(d.ClaudeDir).busy() },
+		trust:        d.Trust,
 		version: func() (string, error) {
 			out, err := d.Capture("", viaInteractiveShell(claudeCmd+" --version"))
 			if err != nil {

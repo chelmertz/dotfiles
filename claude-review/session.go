@@ -83,6 +83,8 @@ type liveSession struct {
 	SessionID ids.SessionID `json:"sessionId"`
 	ProcStart string        `json:"procStart"`
 	Kind      string        `json:"kind"`
+	// Status is "busy" while a turn runs, "idle" between turns (2.1.258).
+	Status string `json:"status"`
 }
 
 // sessionScan is one read of sessions/: each file parsed on its own.
@@ -145,6 +147,18 @@ func (scan sessionScan) of(id ids.SessionID) (int, string, error) {
 		}
 	}
 	return 0, "", nil
+}
+
+// busy is every live session with a turn running. It says the session
+// works, not on what.
+func (scan sessionScan) busy() map[ids.SessionID]bool {
+	out := map[ids.SessionID]bool{}
+	for _, s := range scan.live {
+		if s.Status == "busy" {
+			out[s.SessionID] = true
+		}
+	}
+	return out
 }
 
 // unparsed names every file that did not parse, or is nil.

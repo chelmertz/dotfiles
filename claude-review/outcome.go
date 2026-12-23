@@ -13,7 +13,7 @@ import (
 const questionLine = "claude-review: question for the user"
 
 // questionRound follows cleanRound in every prompt.
-const questionRound = "\n\nIf the round ends on a question only the user can answer (intent, a product decision, something neither the PR nor the code can tell you), ask it, then end with a line containing only `" + questionLine + "`."
+const questionRound = "\n\nIf the round ends on a question only the user can answer (intent, a product decision, something neither the PR nor the code can tell you), ask it last, as one paragraph of at most 250 characters that stands on its own: the question, then what each answer leads to (`If yes, approve; if no, one more point goes on the PR`). The user reads that paragraph without the rest of your message. Then end with a line containing only `" + questionLine + "`."
 
 // nothingLine ends a later round that found nothing to post: no new commits
 // and no reply that needs an answer. Without it such a round reads as one
@@ -65,7 +65,7 @@ func approvals(msg string) []Approval {
 
 // maxQuestionNote caps the question in a note, in runes, the cut marked
 // with "…". Behind decide's prefix it must fit ellyMaxNote.
-const maxQuestionNote = 200
+const maxQuestionNote = 260
 
 // ellyMaxNote is the longest note elly accepts, in runes: maxAnnotationNote
 // in elly's internal/server/annotations.go.

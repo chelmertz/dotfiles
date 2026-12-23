@@ -83,6 +83,8 @@ type tickHost struct {
 	origin string
 	// sessionIndex maps each PR to the session that last acted on it.
 	sessionIndex func() (map[string]SessionHit, error)
+	// busySessions are the sessions with a turn running now.
+	busySessions func() map[ids.SessionID]bool
 }
 
 // windowNote is the needs_you note for a PR whose session is open in a
@@ -487,6 +489,14 @@ func (h tickHost) settleRound(lk prlock.Locked, pr PR, r Round, retry bool) (bus
 		return true, err
 	}
 	if why, ok := h.blocked(sid); ok {
+		// The round's own question says what each answer leads to; the
+		// job's words are Claude Code's summary, which dropped that on
+		// 2026-12-23. They stay for a round blocked on anything else.
+		if msg, err := h.lastMessage(sid, r.TranscriptFrom); err == nil {
+			if q := ReadOutcome(msg).Question; q != "" {
+				why = q
+			}
+		}
 		return false, h.settleBlocked(lk, pr, r, why, retry)
 	}
 	msg, err := h.lastMessage(sid, r.TranscriptFrom)

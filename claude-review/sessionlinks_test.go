@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/chelmertz/dotfiles/claude-review/ids"
 )
 
 func TestActedOnCountsWritesOnly(t *testing.T) {
@@ -122,6 +124,25 @@ func TestLinkSessions(t *testing.T) {
 	}
 	if len(e.sourced) != 1 {
 		t.Errorf("linked PRs that are not listed or have no session: %+v", e.sourced)
+	}
+}
+
+// A working session is said on the row, for a shorter time than its link.
+func TestLinkSessionsSaysABusySession(t *testing.T) {
+	busy, idle := mustSession("11111111-1111-1111-1111-111111111111"), mustSession("22222222-2222-2222-2222-222222222222")
+	other := "https://github.com/acme/widgets/pull/43"
+	e := &fakeElly{}
+	h := tickHost{elly: e, now: time.Now, out: &strings.Builder{},
+		busySessions: func() map[ids.SessionID]bool { return map[ids.SessionID]bool{busy: true} },
+		sessionIndex: func() (map[string]SessionHit, error) {
+			return map[string]SessionHit{widgetsPR.URL(): {ID: busy}, other: {ID: idle}}, nil
+		}}
+	h.linkSessions([]EllyPR{{Url: widgetsPR.URL()}, {Url: other}})
+	if got := e.sourced["claude-session "+widgetsPR.URL()]; got.Note != "busy" || got.State != "info" {
+		t.Errorf("busy session: %+v", got)
+	}
+	if got := e.sourced["claude-session "+other]; got.Note != "" {
+		t.Errorf("idle session: %+v", got)
 	}
 }
 

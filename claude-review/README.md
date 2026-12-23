@@ -911,7 +911,8 @@ claude-review alone. It holds:
      different id, and no longer hold rounds back.
 7. A round whose job is `blocked` (waiting on the user, in practice a
    question its job's `needs` names) gets the question line's row: Open Claude,
-   the job's words as the question, and no
+   the round's own question when its last message ends on the question line,
+   else the job's words, and no
    retry, which would resume on top of the waiting worker. The round stays
    unread, so a worker the user answered in the session shows `running`
    again and is settled when it ends. When the PR's
@@ -1049,7 +1050,7 @@ outstanding" without an approval as unclear.
   button under that link's label. The note
   carries the question: "Claude has a question for you: <text>", where
   the text is the last paragraph before the question line, on one line,
-  control characters dropped, cut at 200 characters with "…". It is the
+  control characters dropped, cut at 260 characters with "…". It is the
   session's text and may echo the PR, so elly and the desktop notification
   show it escaped. A message with nothing before the line keeps the bare
   note.
@@ -1305,7 +1306,10 @@ writing to its path). Reads and command output never count, so text other
 people wrote cannot choose the session, and claude-review's own round
 sessions never count: they keep Attach. The link expires after an hour, so a
 transcript Claude Code deletes (`cleanupPeriodDays`, 90 in
-`claude/settings.json`) drops off the row. The `claude-resume://` handler
+`claude/settings.json`) drops off the row. A link to a session with a turn
+running carries the note `busy`, which elly shows on the row, and expires
+after 15 minutes: it says that the session works, not that it works on this
+PR. The `claude-resume://` handler
 (`nix/home.nix`) opens the session in its directory, or says it is already
 open.
 
