@@ -370,6 +370,7 @@ in
     # at make.
     gnumake
     go
+    godot
     gojo
     golangci-lint
     goose
