@@ -199,6 +199,30 @@
         "url": "file:///home/ch/code/github/chelmertz/lists"
       }
     },
+    "mddog": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ],
+        "nixpkgs-26_05-darwin": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1798237564,
+        "narHash": "sha256-45iX5WnrCq26U+HjAAXNy9gMV7xXM70t2PBByYZWkFg=",
+        "owner": "qu8n",
+        "repo": "mddog",
+        "rev": "376c148abcfb478580de5f655c4a697eec498152",
+        "type": "github"
+      },
+      "original": {
+        "owner": "qu8n",
+        "ref": "v2.1.0",
+        "repo": "mddog",
+        "type": "github"
+      }
+    },
     "nixos-hardware": {
       "inputs": {
         "nixpkgs": [
@@ -307,6 +331,7 @@
         "disko": "disko",
         "elly": "elly",
         "home-manager": "home-manager",
+        "mddog": "mddog",
         "nixos-hardware": "nixos-hardware",
         "nixpkgs": "nixpkgs",
         "nixpkgs-ghostty": "nixpkgs-ghostty",

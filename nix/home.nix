@@ -425,6 +425,7 @@ in
     libreoffice
     litecli
     lnav
+    mddog
     mdfried
     meld
     moreutils

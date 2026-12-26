@@ -58,6 +58,14 @@
       url = "git+ssh://git@github.com/chelmertz/sift";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+    # Terminal Markdown viewer (`mdd`), not in nixpkgs. Pinned to a release tag,
+    # so `nix flake update` leaves it alone; edit the tag to upgrade.
+    mddog = {
+      url = "github:qu8n/mddog/v2.1.0";
+      inputs.nixpkgs.follows = "nixpkgs";
+      # Only used for Intel Macs; follows so the lock carries no extra nixpkgs.
+      inputs.nixpkgs-26_05-darwin.follows = "nixpkgs";
+    };
     # For outline-edit (edit notes.helmertz.com documents in neovim). Private, so ssh
     # like sift. Deliberately no nixpkgs follows: the tool must be built against the
     # exact Outline package the VPS runs, which the vps flake's own pin decides, and it
@@ -88,6 +96,7 @@
       elly,
       serve,
       sift,
+      mddog,
       vps,
       private-dotfiles,
       disko,
@@ -186,6 +195,7 @@
               elly.overlays.default
               serve.overlays.default
               sift.overlays.default
+              (final: prev: { mddog = mddog.packages.${system}.mddog; })
               (final: prev: { outline-edit = vps.packages.${system}.outline-edit; })
             ];
             config = unfreeConfig;
