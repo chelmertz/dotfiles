@@ -859,6 +859,7 @@ in
     ${pkgs.xdg-utils}/bin/xdg-mime default mid-open.desktop x-scheme-handler/mid
     ${pkgs.xdg-utils}/bin/xdg-mime default com.mitchellh.ghostty.desktop x-scheme-handler/terminal
     ${pkgs.xdg-utils}/bin/xdg-mime default yazi.desktop inode/directory
+    ${pkgs.xdg-utils}/bin/xdg-mime default mdd.desktop text/markdown
     ${pkgs.xdg-utils}/bin/xdg-mime default firefox.desktop x-scheme-handler/http x-scheme-handler/https text/html
   '';
 
@@ -1062,6 +1063,17 @@ in
     exec = "${config.home.homeDirectory}/.local/bin/wee-open %u";
     noDisplay = true;
     mimeType = [ "x-scheme-handler/wee" ];
+  };
+
+  # Markdown files open in mddog. Starts ghostty itself instead of setting
+  # terminal = true: each opener picks its own terminal for that, and mdd needs
+  # one that draws images.
+  #
+  # Mime registration handled by home.activation.xdgDefaultApps.
+  xdg.desktopEntries.mdd = {
+    name = "mddog";
+    exec = "ghostty -e ${lib.getExe pkgs.mddog} %f";
+    mimeType = [ "text/markdown" ];
   };
 
   # Clickable claude-review://<owner>/<repo>/<number> links, emitted by the
