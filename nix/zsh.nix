@@ -397,7 +397,7 @@
                     wmctrl -a "Firefox"
                     ;;
                   *md)
-                    mdpreview $1
+                    mdd "$1"
                     ;;
                   *)
                     xdg-open $1
