@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
 # "d" for done or diary, a plan-like store
-# requires sqlite3, fzf (and pandoc, treemd for some output formats, entr for the watch subcommand)
+# requires sqlite3, fzf (and pandoc, mdd for some output formats, entr for the watch subcommand)
 #
 # Usage:
 #   d           - interactive fzf interface (default)
@@ -968,14 +968,14 @@ sqlite3 -json "$DBFILE" "$sql_entries" |
 	--color=light \
 	--delimiter=$'\t' \
 	--border \
-	--border-label ' done [ tab -> create; enter -> edit; shift-tab -> browser; ctrl-a -> treemd; ctrl-d -> delete; ctrl-t -> tag; ctrl-g -> tags; esc -> close ]' \
+	--border-label ' done [ tab -> create; enter -> edit; shift-tab -> browser; ctrl-a -> mdd; ctrl-d -> delete; ctrl-t -> tag; ctrl-g -> tags; esc -> close ]' \
 	--padding 1,2 \
 	--bind 'focus:transform-preview-label:[[ -n {} ]] && printf " %sfrom %s " {4} {3}' \
 	--bind "tab:execute@sqlite3 $DBFILE \"insert into log(user, entry) values ('\$USER', trim(trim(edit(''), X'0A')))\" && $0 sync-entry-tags \$(sqlite3 $DBFILE 'select last_insert_rowid()')@+become(d)" \
 	--bind "ctrl-d:execute@sqlite3 $DBFILE \"update log set deleted=datetime('now') where id={1}\"@+become(d)" \
 	--bind "enter:execute@sqlite3 $DBFILE \"update log set entry = trim(trim(edit(entry), X'0A')) where id={1}\"; $0 sync-entry-tags {1}@+become(d)" \
 	--bind "shift-tab:execute@$0 html >/dev/null && xdg-open $D_PREVIEW_DIR/index.html@+become(d)" \
-	--bind "ctrl-a:execute@treemd <(sqlite3 $DBFILE \"select entry from log where id={1}\")@+become(d)" \
+	--bind "ctrl-a:execute@sqlite3 $DBFILE \"select entry from log where id={1}\" | mdd@+become(d)" \
 	--bind "ctrl-t:execute@$0 tag {1}@+become(d)" \
 	--bind "ctrl-g:become($0 tags)" \
 	--with-nth=2 \

@@ -1,0 +1,28 @@
+diff --git a/src/term/mod.rs b/src/term/mod.rs
+index e90cb70..1b4575c 100644
+--- a/src/term/mod.rs
++++ b/src/term/mod.rs
+@@ -658,6 +658,15 @@ fn control(c: u8) -> Key {
+     }
+ }
+ 
++/// Drops the modifiers of `CSI code ; mods ~` when only Caps Lock or Num Lock is on, which the kitty
++/// protocol reports for these keys: `6;129` is Page Down with Num Lock on.
++fn without_locks(params: &str) -> &str {
++    match params.split_once(';') {
++        Some((code, mods)) if mods.parse::<u32>().is_ok_and(|m| m.saturating_sub(1) & !(64 | 128) == 0) => code,
++        _ => params,
++    }
++}
++
+ /// Reads a kitty keyboard key, `CSI code ; mods u`. Ctrl-letters become the
+ /// key their control byte gives, so they act as they do without the protocol.
+ fn csi_u(params: &str) -> Option<Key> {
+@@ -748,6 +757,7 @@ pub fn parse_input(buf: &mut Vec<u8>, flush_esc: bool) -> Vec<Input> {
+                     break;
+                 }
+                 let params = std::str::from_utf8(&b[i + 2..j]).unwrap_or("");
++                let params = if b[j] == b'~' { without_locks(params) } else { params };
+                 match (b[j], params) {
+                     (b'A', _) => keys.push(Input::Key(Key::Up)),
+                     (b'B', _) => keys.push(Input::Key(Key::Down)),

@@ -195,7 +195,14 @@
               elly.overlays.default
               serve.overlays.default
               sift.overlays.default
-              (final: prev: { mddog = mddog.packages.${system}.mddog; })
+              # With Num Lock on (i3 turns it on at login) ghostty sends PgUp/PgDn as
+              # `CSI 5;129~`, which mddog 2.1.0 ignores. Drop the patch once a
+              # release accepts the lock modifiers.
+              (final: prev: {
+                mddog = mddog.packages.${system}.mddog.overrideAttrs (old: {
+                  patches = (old.patches or [ ]) ++ [ ./mddog-lock-keys.patch ];
+                });
+              })
               (final: prev: { outline-edit = vps.packages.${system}.outline-edit; })
             ];
             config = unfreeConfig;

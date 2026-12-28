@@ -426,7 +426,6 @@ in
     litecli
     lnav
     mddog
-    mdfried
     meld
     moreutils
     (mycli.overridePythonAttrs (old: {
@@ -622,7 +621,6 @@ in
     sqlitebrowser
     tree
     texliveSmall
-    treemd
     uni
     unzip
     uv
