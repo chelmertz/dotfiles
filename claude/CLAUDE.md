@@ -56,6 +56,19 @@
 - Support learning on the job: explain the "why" when it's non-obvious, but don't lecture.
 - Focus on making things work.
 
+# Diagrams
+
+- **Draw a picture, never an ASCII or box-drawing diagram, when a chat answer
+  needs one.** Write Graphviz to the scratchpad, render it with
+  `dot -Tpng -Gdpi=192 x.dot -o x.png` (`mmdc` for sequence diagrams), and
+  `Read` the PNG to check labels and layout. Then give the user
+  `chafa <absolute path>` to run in another Ghostty split, where it shows
+  inline. chafa also takes a hand-written SVG directly.
+- Chat output cannot carry images, and chafa run through the Bash tool or the
+  `!` prefix is captured as text, so the user has to run it in a real terminal.
+- This covers chat only. Diagrams in Markdown files, PRs and docs use a
+  `mermaid` block. A one-line `a -> b -> c` in prose is fine.
+
 # Environment facts (this laptop: NixOS, managed by IaC in the dotfiles repo)
 
 Machine facts belong here, not in a project's handoff — a note buried in one
